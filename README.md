@@ -4,6 +4,8 @@
 
 # Telmi - An open source story teller and MP3 player for Miyoo Mini
 
+> **Fork mrgnsrl** : envoi d'histoires et réglages en Wi-Fi depuis Telmi Sync, minuterie de sommeil. Voir [WIFI_REMOTE.md](./WIFI_REMOTE.md).
+
 Telmi OS is an open source story teller and lite MP3 player for Miyoo Mini and Miyoo Mini Plus.
 Telmi OS is for children 3~4 years old and older.
 

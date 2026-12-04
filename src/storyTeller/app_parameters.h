@@ -1,6 +1,9 @@
 #ifndef STORYTELLER_APP_PARAMETERS__
 #define STORYTELLER_APP_PARAMETERS__
 
+#include <sys/stat.h>
+#include <time.h>
+
 #include "utils/json.h"
 
 static double app_parameters_audioVolumeStartup = 0.3;
@@ -12,12 +15,17 @@ static double app_parameters_systemScreenBrightnessMax = 10.0;
 static int app_parameters_screenOnInactivityTime = 120;
 static int app_parameters_screenOffInactivityTime = 300;
 static int app_parameters_musicInactivityTime = 3600;
+static int app_parameters_sleepTimerMinutes = 0; // 0 = disabled
 static bool app_parameters_storyDisplayTiles = false;
 static bool app_parameters_storyDisableNightMode = false;
 static bool app_parameters_storyDisableTimeline = false;
 static bool app_parameters_musicDisableRepeatModes = false;
 
 #define APP_PARAMETERS_PATH "/mnt/SDCARD/Saves/.parameters"
+#define APP_PARAMETERS_RELOAD_CHECK_INTERVAL 2
+
+static time_t app_parameters_mtime = 0;
+static time_t app_parameters_lastCheck = 0;
 
 int parameters_getAudioVolumeStartup() {
     return (int) (app_parameters_audioVolumeStartup * app_parameters_systemAudioVolumeMax + 0.5);
@@ -63,6 +71,10 @@ int parameters_getMusicInactivityTime() {
     return app_parameters_musicInactivityTime;
 }
 
+int parameters_getSleepTimerMinutes() {
+    return app_parameters_sleepTimerMinutes;
+}
+
 bool parameters_getStoryDisplayNine() {
     return app_parameters_storyDisplayTiles;
 }
@@ -80,6 +92,10 @@ bool parameters_getMusicDisableRepeatModes() {
 }
 
 void parameters_init(void) {
+    struct stat st;
+    if (stat(APP_PARAMETERS_PATH, &st) == 0) {
+        app_parameters_mtime = st.st_mtime;
+    }
     cJSON *parameters = json_load(APP_PARAMETERS_PATH);
     if (parameters != NULL) {
         json_getDouble(parameters, "audioVolumeStartup", &app_parameters_audioVolumeStartup);
@@ -89,6 +105,10 @@ void parameters_init(void) {
         json_getInt(parameters, "screenOnInactivityTime", &app_parameters_screenOnInactivityTime);
         json_getInt(parameters, "screenOffInactivityTime", &app_parameters_screenOffInactivityTime);
         json_getInt(parameters, "musicInactivityTime", &app_parameters_musicInactivityTime);
+        json_getInt(parameters, "sleepTimerMinutes", &app_parameters_sleepTimerMinutes);
+        if (app_parameters_sleepTimerMinutes < 0) {
+            app_parameters_sleepTimerMinutes = 0;
+        }
         if (!cJSON_IsNull(cJSON_GetObjectItem(parameters, "storyDisplayTiles"))) {
             json_getBool(parameters, "storyDisplayTiles", &app_parameters_storyDisplayTiles);
         }
@@ -101,7 +121,28 @@ void parameters_init(void) {
         if (!cJSON_IsNull(cJSON_GetObjectItem(parameters, "musicDisableRepeatModes"))) {
             json_getBool(parameters, "musicDisableRepeatModes", &app_parameters_musicDisableRepeatModes);
         }
+        cJSON_Delete(parameters);
     }
+}
+
+/**
+ * Re-reads the parameters file when it changed on disk (e.g. written by telmiRemote over Wi-Fi).
+ * Cheap: one stat() every APP_PARAMETERS_RELOAD_CHECK_INTERVAL seconds.
+ * @return true if the parameters were reloaded.
+ */
+bool parameters_reloadIfChanged(void) {
+    time_t now = time(NULL);
+    if (now - app_parameters_lastCheck < APP_PARAMETERS_RELOAD_CHECK_INTERVAL && now >= app_parameters_lastCheck) {
+        return false;
+    }
+    app_parameters_lastCheck = now;
+
+    struct stat st;
+    if (stat(APP_PARAMETERS_PATH, &st) != 0 || st.st_mtime == app_parameters_mtime) {
+        return false;
+    }
+    parameters_init();
+    return true;
 }
 
 #endif // STORYTELLER_APP_PARAMETERS__

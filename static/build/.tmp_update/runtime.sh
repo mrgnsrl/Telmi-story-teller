@@ -69,6 +69,8 @@ main() {
 
     flash_telmi_logo
 
+    start_wifi
+
     launch_storyteller
 
     while true; do
@@ -132,6 +134,13 @@ flash_telmi_logo() {
         log "Flashing successful!"
     else  # flashing failed
         log "Flashing failed with status=$status"
+    fi
+}
+
+start_wifi() {
+    # Wi-Fi + telmiRemote, only on Wi-Fi models and when a network is configured (see WIFI_REMOTE.md)
+    if [ $DEVICE_ID -ne $MODEL_MM ] && { [ -s /mnt/SDCARD/Saves/wifi.conf ] || [ -s /appconfigs/wpa_supplicant.conf ]; }; then
+        $sysdir/script/wifi/wifi_start.sh &
     fi
 }
 

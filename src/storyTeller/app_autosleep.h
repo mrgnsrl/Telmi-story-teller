@@ -45,6 +45,13 @@ void autosleep_unlock(int timeScreenOn, int timeScreenOff) {
     app_autosleep_locked = false;
 }
 
+// Updates the inactivity times (parameters changed remotely) without touching the lock.
+void autosleep_setTimes(int timeScreenOn, int timeScreenOff) {
+    app_autosleep_timeScreenOn = timeScreenOn;
+    app_autosleep_timeScreenOff = timeScreenOff;
+    autosleep_keepAwake();
+}
+
 void autosleep_init(int timeScreenOn, int timeScreenOff)
 {
     autosleep_unlock(timeScreenOn, timeScreenOff);

@@ -1,0 +1,52 @@
+# Telmi OS — Wi-Fi et réglages à distance (fork mrgnsrl)
+
+Ce fork ajoute un petit serveur, `telmiRemote`, qui permet à **Telmi Sync** (fork `mrgnsrl/Telmi-Sync`)
+d'envoyer des histoires et de modifier les réglages de la console **en Wi-Fi**, sans retirer la carte SD.
+
+> ⚠️ Non testé sur la console : le démarrage du Wi-Fi (`script/wifi/wifi_start.sh`) suppose les pilotes
+> et binaires du firmware d'origine de la Miyoo Mini Plus (`/customer/app/axp_test`, `wpa_supplicant`,
+> `udhcpc`). Activez les logs (`.tmp_update/config/.logging`) et regardez `logs/wifi.log` en cas de souci.
+
+## Mise en route
+
+1. **Réseau Wi-Fi** : créez `Saves/wifi.conf` sur la carte SD (format `wpa_supplicant`) :
+
+   ```
+   ctrl_interface=/var/run/wpa_supplicant
+   update_config=1
+   network={
+       ssid="NomDuReseau"
+       psk="MotDePasse"
+   }
+   ```
+
+   Sans ce fichier, le réseau déjà enregistré par le firmware d'origine (`/appconfigs/wpa_supplicant.conf`)
+   est utilisé s'il existe. Sans aucun réseau, le Wi-Fi n'est pas démarré.
+2. **Code d'accès** : au premier démarrage, la console crée `Saves/.remoteToken` avec un code à 6 chiffres.
+   Lisez-le sur la carte SD, ou écrivez-y votre propre code (6 chiffres) avant de remettre la carte.
+3. Dans Telmi Sync, onglet Histoires, icône Wi-Fi : **Rechercher**, puis ajoutez la console avec ce code.
+
+## Minuterie de sommeil
+
+Paramètre `sleepTimerMinutes` (0 = désactivée, max 720), dans `Saves/.parameters` ou à distance.
+Seul le temps de lecture compte (pas la pause). À l'échéance, le volume baisse progressivement pendant
+20 s, puis la console s'éteint en sauvegardant la position de lecture.
+
+Les paramètres modifiés à distance sont relus automatiquement par la console (vérification toutes les 2 s).
+
+## API (port 8080)
+
+Toutes les routes sauf `/api/info` exigent l'en-tête `X-Telmi-Token: <code>`.
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| GET | `/api/info` | `{"telmiRemote":1,"name":"..."}` — public, sert à la découverte |
+| GET / PUT | `/api/parameters` | lit / modifie les paramètres (liste blanche et bornes) |
+| GET | `/api/list?type=stories\|music` | noms des dossiers / fichiers |
+| GET | `/api/stories` | `[{dir, uuid, title, version}]` lu dans `metadata.json` |
+| PUT | `/api/name?name=Salon` | nom affiché de la console (`Saves/.remoteName`) |
+| PUT | `/api/upload?path=Stories/<histoire>/<fichier>` | envoi d'un fichier (`.mp3 .png .json .txt`), aussi `Music/<fichier>` |
+| DELETE | `/api/item?path=Stories/<histoire>` | suppression d'une histoire ou d'un fichier musique |
+
+Limites connues : une histoire envoyée pendant que la console est allumée n'apparaît qu'au prochain démarrage ;
+le serveur traite une requête à la fois ; le trafic n'est pas chiffré (réseau local uniquement).

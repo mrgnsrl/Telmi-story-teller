@@ -277,6 +277,7 @@ static bool isPaused = false;
 static bool isFinished = true;
 static bool seekRequested = false;
 static double seekTarget = 0.0;
+static float audioFadeGain = 1.0f; // software gain used by the sleep timer fade-out
 
 #define AUDIO_DURATION_CACHE_SIZE 128
 
@@ -328,6 +329,13 @@ static void audio_callback(void *userdata, Uint8 *stream, int len) {
     int result = mpg123_decode(mpg, NULL, 0, stream, (size_t) len, &done);
     if (result == MPG123_OK || result == MPG123_NEW_FORMAT) {
         if (done > 0) {
+            if (audioFadeGain < 0.999f) {
+                int16_t *samples = (int16_t *) stream;
+                size_t count = done / sizeof(int16_t);
+                for (size_t i = 0; i < count; i++) {
+                    samples[i] = (int16_t) ((float) samples[i] * audioFadeGain);
+                }
+            }
             if (done < (size_t) len) {
                 memset(stream + done, 0, len - (int) done);
             }
@@ -385,6 +393,17 @@ void audio_duration_cache_set(const char *path, double duration) {
     memmove(&audioDurationCache[1], &audioDurationCache[0], (AUDIO_DURATION_CACHE_SIZE - 1) * sizeof(audioDurationCache[0]));
     audioDurationCache[0].hash = hash;
     audioDurationCache[0].duration = duration;
+}
+
+void audio_setFadeGain(float gain) {
+    if (gain < 0.0f) {
+        gain = 0.0f;
+    } else if (gain > 1.0f) {
+        gain = 1.0f;
+    }
+    pthread_mutex_lock(&audioMutex);
+    audioFadeGain = gain;
+    pthread_mutex_unlock(&audioMutex);
 }
 
 bool audio_isFinished(void) {

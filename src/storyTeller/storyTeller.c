@@ -20,6 +20,7 @@
 #include "./sdl_helper.h"
 #include "./app_selector.h"
 #include "./app_parameters.h"
+#include "./app_sleeptimer.h"
 #include "./headphone.h"
 
 // for ev.value
@@ -72,13 +73,16 @@ int main(int argc, char *argv[]) {
     long startPowerPressedTime = 0;
 
     while (1) {
-        if (autosleep_isSleepingTime() || (startPowerPressed && (get_time() - startPowerPressedTime) > 1)) {
+        if (sleeptimer_update() || autosleep_isSleepingTime() || (startPowerPressed && (get_time() - startPowerPressedTime) > 1)) {
             goto exit_loop;
         }
 
         bool forceRefreshScreen = applock_checkLock();
         forceRefreshScreen = app_volume_checkDisplay() || forceRefreshScreen;
         forceRefreshScreen = app_brightness_checkDisplay() || forceRefreshScreen;
+        if (parameters_reloadIfChanged()) {
+            autosleep_setTimes(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
+        }
         app_update();
         headphone_check();
 

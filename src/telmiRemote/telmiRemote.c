@@ -378,6 +378,7 @@ static const ParamSpec PARAM_SPECS[] = {
     {"screenOffInactivityTime", P_INT, 10, 86400},
     {"musicInactivityTime", P_INT, 10, 86400},
     {"sleepTimerMinutes", P_INT, 0, 720},
+    {"speakerProfile", P_INT, 0, 2},
     {"quietHoursStart", P_INT, 0, 1439},
     {"quietHoursEnd", P_INT, 0, 1439},
     {"quietHoursVolumeMax", P_FRACTION, 0, 1},

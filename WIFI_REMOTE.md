@@ -32,6 +32,14 @@ Paramètre `sleepTimerMinutes` (0 = désactivée, max 720), dans `Saves/.paramet
 Seul le temps de lecture compte (pas la pause). À l'échéance, le volume baisse progressivement pendant
 20 s, puis la console s'éteint en sauvegardant la position de lecture.
 
+## Son du haut-parleur
+
+Paramètre `speakerProfile` : 0 = désactivé, 1 = doux (par défaut), 2 = fort. Le petit haut-parleur ne sait pas
+reproduire les graves : ils ne font que le saturer. Le traitement (`src/storyTeller/speaker_dsp.h`) passe en mono,
+coupe les graves (sous 200 Hz en doux, 320 Hz en fort), adoucit les aigus agressifs (2,5–4 kHz) et le souffle,
+puis compresse et limite le signal pour qu'il ne sature jamais. Il s'applique aussi au casque : passez à 0 pour
+écouter au casque avec les graves.
+
 ## Horaires calmes
 
 Paramètres `quietHoursStart` et `quietHoursEnd` (minutes depuis minuit, 0–1439, désactivé si égaux) et

@@ -21,6 +21,7 @@
 #include "utils/str.h"
 #include "./logs_helper.h"
 #include "./crypt_helpers.h"
+#include "./speaker_dsp.h"
 
 static const int mpeg1Layer3Bitrates[15] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
 static const int mpeg2Layer3Bitrates[15] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160};
@@ -329,6 +330,7 @@ static void audio_callback(void *userdata, Uint8 *stream, int len) {
     int result = mpg123_decode(mpg, NULL, 0, stream, (size_t) len, &done);
     if (result == MPG123_OK || result == MPG123_NEW_FORMAT) {
         if (done > 0) {
+            speakerDsp_process((int16_t *) stream, done / (sizeof(int16_t) * MP3_AUDIO_CHANNELS));
             if (audioFadeGain < 0.999f) {
                 int16_t *samples = (int16_t *) stream;
                 size_t count = done / sizeof(int16_t);
@@ -393,6 +395,13 @@ void audio_duration_cache_set(const char *path, double duration) {
     memmove(&audioDurationCache[1], &audioDurationCache[0], (AUDIO_DURATION_CACHE_SIZE - 1) * sizeof(audioDurationCache[0]));
     audioDurationCache[0].hash = hash;
     audioDurationCache[0].duration = duration;
+}
+
+// Speaker sound profile (0 off, 1 soft, 2 strong), see speaker_dsp.h.
+void audio_setSpeakerProfile(int profile) {
+    pthread_mutex_lock(&audioMutex);
+    speakerDsp_setProfile(profile);
+    pthread_mutex_unlock(&audioMutex);
 }
 
 void audio_setFadeGain(float gain) {

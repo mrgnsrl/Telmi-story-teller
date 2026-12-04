@@ -60,6 +60,7 @@ int main(int argc, char *argv[]) {
     settings_setBrightness(parameters_getScreenBrightnessStartup(), true, false);
 
     autosleep_init(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
+    audio_setSpeakerProfile(parameters_getSpeakerProfile());
     app_init();
 
     input_fd = open("/dev/input/event0", O_RDONLY);
@@ -83,6 +84,7 @@ int main(int argc, char *argv[]) {
         forceRefreshScreen = app_brightness_checkDisplay() || forceRefreshScreen;
         if (parameters_reloadIfChanged()) {
             autosleep_setTimes(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
+            audio_setSpeakerProfile(parameters_getSpeakerProfile());
         }
         app_update();
         headphone_check();

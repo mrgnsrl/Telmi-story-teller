@@ -1337,6 +1337,21 @@ void stories_init(void) {
     stories_title();
 }
 
+// Forgets the stories list: it is read again from the SD card the next time the app opens
+// (stories sent or deleted over Wi-Fi). Call only from the app selector, no story open.
+void stories_invalidateList(void) {
+    if (storiesList != NULL) {
+        for (int i = 0; i < storiesCount; i++) {
+            free(storiesList[i]);
+        }
+        free(storiesList);
+        storiesList = NULL;
+    }
+    free(storiesHasSaveList);
+    storiesHasSaveList = NULL;
+    storiesCount = 0;
+}
+
 void stories_initNightMode(void) {
     storiesNightModeEnabled = true;
     stories_init();

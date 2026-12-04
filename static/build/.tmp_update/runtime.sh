@@ -74,7 +74,9 @@ main() {
     launch_storyteller
 
     while true; do
+        check_reboot_order
         check_off_order "End"
+        sleep 0.2
     done
 }
 
@@ -150,6 +152,16 @@ launch_storyteller() {
     # LD_PRELOAD="$sysdir/lib/libpadsp.so" storyTeller 2>&1 | tee -a "$sysdir/logs/StoryTeller.log"
     LD_PRELOAD="$sysdir/lib/libpadsp.so" storyTeller
     sync
+}
+
+check_reboot_order() {
+    # restart requested from Telmi Sync over Wi-Fi (storyTeller saved its state then exited)
+    if [ -f /tmp/.rebootOrder ]; then
+        rm -f /tmp/.rebootOrder
+        sync
+        reboot
+        sleep 10
+    fi
 }
 
 check_off_order() {

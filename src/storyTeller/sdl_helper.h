@@ -233,12 +233,25 @@ void video_showAppLock(void) {
     SDL_BlitSurface(image, NULL, screen, NULL);
 }
 
+// Set by the main loop: parents locked the console (parameters "remoteLock" / lock hours).
+static bool video_remoteLocked = false;
+
+void video_showRemoteLock(void) {
+    if (!video_remoteLocked) {
+        return;
+    }
+    SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 37, 16, 58));
+    video_screenWriteFont("Console verrouillée", fontBold24, colorOrange, 320, 190, SDL_ALIGN_CENTER);
+    video_screenWriteFont("Demande à tes parents de la déverrouiller", fontRegular20, colorWhite, 320, 240, SDL_ALIGN_CENTER);
+}
+
 void video_applyToVideo(void) {
     video_showBattery();
     // video_showRam();
     SDL_BlitSurface(appSurface, NULL, screen, NULL);
     video_showAppLock();
     video_showBar();
+    video_showRemoteLock();
 
     SDL_RenderClear(renderer);
     SDL_UpdateTexture(texture, NULL, screen->pixels, screen->pitch);

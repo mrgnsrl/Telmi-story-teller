@@ -22,6 +22,14 @@
 #include "./app_parameters.h"
 #include "./app_sleeptimer.h"
 #include "./headphone.h"
+#include "./app_battery.h"
+
+// Written by telmiRemote: "shutdown" or "reboot" requested from Telmi Sync
+#define POWER_ORDER_FLAG "/tmp/.telmiPowerOrder"
+// Read by runtime.sh: reboot instead of shutting down
+#define REBOOT_ORDER_FLAG "/tmp/.rebootOrder"
+// Battery level for telmiRemote (Wi-Fi console list)
+#define BATTERY_INFO_PATH "/tmp/.telmiBattery"
 
 // for ev.value
 #define RELEASED 0
@@ -68,6 +76,7 @@ int main(int argc, char *argv[]) {
     fds[0].fd = input_fd;
     fds[0].events = POLLIN;
 
+    bool rebootRequested = false;
     bool isMenuPressed = false;
     bool menuPreventDefault = false;
     bool startPowerPressed = false;
@@ -86,11 +95,60 @@ int main(int argc, char *argv[]) {
             autosleep_setTimes(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
             audio_setSpeakerProfile(parameters_getSpeakerProfile());
         }
-        app_update();
+        // Parents' lock: playback paused, lock screen, only the power button works
+        static time_t lockCheckedAt = 0;
+        static bool remoteLocked = false;
+        if (time(NULL) != lockCheckedAt) { // once per second is enough
+            lockCheckedAt = time(NULL);
+            remoteLocked = parameters_isLocked();
+            app_reloadContentIfIdle();
+
+            static time_t batteryWrittenAt = 0;
+            if (lockCheckedAt - batteryWrittenAt >= 30) {
+                batteryWrittenAt = lockCheckedAt;
+                FILE *bf = fopen(BATTERY_INFO_PATH, "w");
+                if (bf != NULL) {
+                    fprintf(bf, "%d\n", app_battery_getPercentage());
+                    fclose(bf);
+                }
+            }
+
+            FILE *pf = fopen(POWER_ORDER_FLAG, "r");
+            if (pf != NULL) {
+                char order[16] = {0};
+                if (fgets(order, sizeof(order), pf) == NULL) {
+                    order[0] = '\0';
+                }
+                fclose(pf);
+                unlink(POWER_ORDER_FLAG);
+                if (strncmp(order, "reboot", 6) == 0) {
+                    rebootRequested = true;
+                    goto exit_loop;
+                }
+                if (strncmp(order, "shutdown", 8) == 0) {
+                    goto exit_loop;
+                }
+            }
+        }
+        if (remoteLocked != video_remoteLocked) {
+            video_remoteLocked = remoteLocked;
+            if (remoteLocked && audio_isPlaying() && !audio_isPaused()) {
+                audio_pause();
+            }
+            forceRefreshScreen = true;
+        }
+        if (!remoteLocked) {
+            app_update();
+        } else {
+            usleep(50000); // nothing to animate: don't spin
+        }
         headphone_check();
 
         if (poll(fds, 1, 0) > 0) {
             if (!keyinput_isValid()) {
+                continue;
+            }
+            if (remoteLocked && ev.code != HW_BTN_POWER) {
                 continue;
             }
             switch (ev.value) {
@@ -217,6 +275,14 @@ exit_loop:
     app_save();
     display_setScreen(true);
     video_audio_quit();
+    if (rebootRequested) {
+        FILE *rf = fopen(REBOOT_ORDER_FLAG, "w");
+        if (rf != NULL) {
+            fclose(rf);
+        }
+        sync();
+        return EXIT_SUCCESS;
+    }
     system_shutdown();
     return EXIT_SUCCESS;
 }

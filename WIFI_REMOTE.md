@@ -40,6 +40,18 @@ coupe les graves (sous 200 Hz en doux, 320 Hz en fort), adoucit les aigus agress
 puis compresse et limite le signal pour qu'il ne sature jamais. Il s'applique aussi au casque : passez à 0 pour
 écouter au casque avec les graves.
 
+## Verrouillage par les parents
+
+- `remoteLock` (vrai/faux) : la console affiche « Console verrouillée », met la lecture en pause et ignore tous les
+  boutons sauf l'arrêt. Pris en compte en 2 à 3 secondes, sans redémarrage.
+- `lockHoursStart` / `lockHoursEnd` (minutes depuis minuit) : verrouillage automatique chaque jour sur cette plage
+  (couvre-feu). Comme les horaires calmes, il ne s'applique que si Telmi Sync a donné l'heure à la console.
+
+## Nouveaux contenus
+
+Après un envoi ou une suppression d'histoire ou de musique en Wi-Fi, les listes sont relues dès que l'enfant revient
+au menu principal (choix Histoires / Musique / Mode nuit), sans redémarrer la console.
+
 ## Horaires calmes
 
 Paramètres `quietHoursStart` et `quietHoursEnd` (minutes depuis minuit, 0–1439, désactivé si égaux) et
@@ -72,10 +84,11 @@ Toutes les routes sauf `/api/info` exigent l'en-tête `X-Telmi-Token: <code>`.
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| GET | `/api/info` | `{"telmiRemote":2,"name":"...","version":"1.10.101","updatePending":false}` — public, sert à la découverte |
+| GET | `/api/info` | `{"telmiRemote":2,"name","version","updatePending","battery","freeSpace","totalSpace"}` — public, sert à la découverte |
 | GET / PUT | `/api/parameters` | lit / modifie les paramètres (liste blanche et bornes), y compris ceux stockés en fichiers : `debugLogs`, `wifiSsid` + `wifiPassword` (`Saves/wifi.conf`), `remoteName`, `remoteToken` (actif immédiatement), `bootSplashscreen` (`Saves/.flashLogo`). Wi-Fi, logo et debug s'appliquent au prochain démarrage |
 | GET | `/api/list?type=stories\|music` | noms des dossiers / fichiers |
 | GET | `/api/stories` | `[{dir, uuid, title, version}]` lu dans `metadata.json` |
+| PUT | `/api/power?action=shutdown\|reboot` | extinction ou redémarrage propre (position sauvegardée) |
 | GET | `/api/logs` | mode debug et fin des journaux (`.tmp_update/logs/*.log`, 32 Ko max par fichier) |
 | PUT | `/api/time?epoch=<s>&offset=<min>` | règle l'horloge (heure locale) pour les horaires calmes |
 | PUT | `/api/name?name=Salon` | nom affiché de la console (`Saves/.remoteName`) |

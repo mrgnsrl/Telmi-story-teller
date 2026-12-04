@@ -17,6 +17,7 @@
 #include <strings.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -33,6 +34,10 @@
 #define NAME_PATH SD_ROOT "/Saves/.remoteName"
 #define NAME_MAX_LEN 32
 #define TIME_SYNCED_PATH "/tmp/.telmiTimeSynced"
+/* tells storyTeller to read its stories / music lists again */
+#define CONTENT_CHANGED_FLAG "/tmp/.telmiContentChanged"
+#define POWER_ORDER_FLAG "/tmp/.telmiPowerOrder"
+#define BATTERY_INFO_PATH "/tmp/.telmiBattery"
 #define VERSION_PATH SD_ROOT "/.tmp_update/telmiVersion/version.txt"
 /* Telmi OS update sent over Wi-Fi: staged here, applied by .tmp_update/updater at next boot */
 #define UPDATE_STAGING SD_ROOT "/.update_staging"
@@ -242,6 +247,13 @@ static void readName(char *out, size_t size) {
     }
 }
 
+static void markContentChanged(void) {
+    FILE *fp = fopen(CONTENT_CHANGED_FLAG, "w");
+    if (fp != NULL) {
+        fclose(fp);
+    }
+}
+
 static bool hasAllowedExtension(const char *path) {
     const char *dot = strrchr(path, '.');
     if (dot == NULL) return false;
@@ -382,6 +394,9 @@ static const ParamSpec PARAM_SPECS[] = {
     {"quietHoursStart", P_INT, 0, 1439},
     {"quietHoursEnd", P_INT, 0, 1439},
     {"quietHoursVolumeMax", P_FRACTION, 0, 1},
+    {"remoteLock", P_BOOL, 0, 1},
+    {"lockHoursStart", P_INT, 0, 1439},
+    {"lockHoursEnd", P_INT, 0, 1439},
     {"storyDisplayTiles", P_BOOL, 0, 1},
     {"storyDisableNightMode", P_BOOL, 0, 1},
     {"storyDisableTimeline", P_BOOL, 0, 1},
@@ -648,6 +663,19 @@ static void handleInfo(int fd) {
     cJSON_AddStringToObject(obj, "name", name);
     cJSON_AddStringToObject(obj, "version", version[0] == 'v' ? version + 1 : version);
     cJSON_AddBoolToObject(obj, "updatePending", stat(UPDATE_READY, &st) == 0);
+
+    int battery = -1; /* written every 30 s by storyTeller */
+    FILE *bf = fopen(BATTERY_INFO_PATH, "r");
+    if (bf != NULL) {
+        if (fscanf(bf, "%d", &battery) != 1) battery = -1;
+        fclose(bf);
+    }
+    cJSON_AddNumberToObject(obj, "battery", battery);
+    struct statvfs vfs;
+    if (statvfs(SD_ROOT, &vfs) == 0) {
+        cJSON_AddNumberToObject(obj, "freeSpace", (double) vfs.f_bavail * (double) vfs.f_frsize);
+        cJSON_AddNumberToObject(obj, "totalSpace", (double) vfs.f_blocks * (double) vfs.f_frsize);
+    }
     sendJson(fd, 200, "OK", obj);
     cJSON_Delete(obj);
 }
@@ -825,6 +853,9 @@ static void handleUpload(int fd, Request *req) {
         sendJsonError(fd, 500, "Internal Server Error", "upload interrupted");
         return;
     }
+    if (strncmp(rel, UPDATE_PREFIX, strlen(UPDATE_PREFIX)) != 0) {
+        markContentChanged();
+    }
     sendOk(fd);
 }
 
@@ -846,7 +877,25 @@ static void handleDelete(int fd, Request *req) {
         sendJsonError(fd, 500, "Internal Server Error", "cannot delete");
         return;
     }
+    markContentChanged();
     sync();
+    sendOk(fd);
+}
+
+/* -------------------------------------------------------------------- power */
+
+/* PUT /api/power?action=shutdown|reboot : storyTeller saves its state then shuts down / restarts. */
+static void handlePower(int fd, Request *req) {
+    char action[16];
+    if (!queryGet(req->query, "action", action, sizeof(action)) ||
+        (strcmp(action, "shutdown") != 0 && strcmp(action, "reboot") != 0)) {
+        sendJsonError(fd, 400, "Bad Request", "action must be shutdown or reboot");
+        return;
+    }
+    if (!writeFileAtomic(POWER_ORDER_FLAG, action, strlen(action))) {
+        sendJsonError(fd, 500, "Internal Server Error", "cannot send the order");
+        return;
+    }
     sendOk(fd);
 }
 
@@ -1055,6 +1104,8 @@ static void handleClient(int fd) {
         handleStories(fd);
     } else if (strcmp(req.path, "/api/name") == 0 && strcmp(req.method, "PUT") == 0) {
         handlePutName(fd, &req);
+    } else if (strcmp(req.path, "/api/power") == 0 && strcmp(req.method, "PUT") == 0) {
+        handlePower(fd, &req);
     } else if (strcmp(req.path, "/api/logs") == 0 && strcmp(req.method, "GET") == 0) {
         handleLogs(fd);
     } else if (strcmp(req.path, "/api/update") == 0 && strcmp(req.method, "DELETE") == 0) {

@@ -527,6 +527,21 @@ bool musicplayer_isNewAlbum(const char *fileName, char *lastAlbum) {
     return true;
 }
 
+// Forgets the tracks list (music sent over Wi-Fi). Call only from the app selector.
+void musicplayer_invalidateList(void) {
+    if (musicPlayerTracksList != NULL) {
+        for (int i = 0; i < musicPlayerTracksCount; i++) {
+            free(musicPlayerTracksList[i]);
+        }
+        free(musicPlayerTracksList);
+        musicPlayerTracksList = NULL;
+    }
+    free(musicPlayerAlbumsIndex);
+    musicPlayerAlbumsIndex = NULL;
+    musicPlayerTracksCount = 0;
+    musicPlayerAlbumsCount = 0;
+}
+
 void musicplayer_init(void) {
     musicplayer_autosleep_lock();
     musicplayer_screenActivate();

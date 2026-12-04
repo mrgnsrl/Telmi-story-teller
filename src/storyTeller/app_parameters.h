@@ -21,6 +21,10 @@ static int app_parameters_speakerProfile = 1; // speaker sound shaping: 0 off, 1
 static int app_parameters_quietHoursStart = 0;
 static int app_parameters_quietHoursEnd = 0;
 static double app_parameters_quietHoursVolumeMax = 0.3;
+// Remote lock (parents): console unusable while true, or during the lock hours (minutes since midnight)
+static bool app_parameters_remoteLock = false;
+static int app_parameters_lockHoursStart = 0;
+static int app_parameters_lockHoursEnd = 0;
 static bool app_parameters_storyDisplayTiles = false;
 static bool app_parameters_storyDisableNightMode = false;
 static bool app_parameters_storyDisableTimeline = false;
@@ -43,6 +47,30 @@ int parameters_getAudioVolumeStartup() {
  * True during the quiet hours, only when the clock was set by Telmi Sync since boot.
  * The minute of the day uses the system clock as wall time (Telmi Sync sends local time).
  */
+// True when the current minute of the day is in [start, end[ (window may go over midnight).
+static bool parameters_isInDailyWindow(int start, int end) {
+    if (start == end) {
+        return false;
+    }
+    struct stat st;
+    if (stat(APP_PARAMETERS_TIME_SYNCED_PATH, &st) != 0) {
+        return false;
+    }
+    time_t now = time(NULL);
+    struct tm t;
+    gmtime_r(&now, &t);
+    int minute = t.tm_hour * 60 + t.tm_min;
+    if (start < end) {
+        return minute >= start && minute < end;
+    }
+    return minute >= start || minute < end;
+}
+
+// Console locked by the parents (remotely or by the lock hours).
+bool parameters_isLocked(void) {
+    return app_parameters_remoteLock || parameters_isInDailyWindow(app_parameters_lockHoursStart, app_parameters_lockHoursEnd);
+}
+
 bool parameters_isQuietTime(void) {
     if (app_parameters_quietHoursStart == app_parameters_quietHoursEnd) {
         return false;
@@ -151,6 +179,18 @@ void parameters_init(void) {
         json_getInt(parameters, "quietHoursStart", &app_parameters_quietHoursStart);
         json_getInt(parameters, "quietHoursEnd", &app_parameters_quietHoursEnd);
         json_getDouble(parameters, "quietHoursVolumeMax", &app_parameters_quietHoursVolumeMax);
+        // absent keys mean "not locked" (a reload must be able to remove the lock)
+        app_parameters_remoteLock = false;
+        app_parameters_lockHoursStart = app_parameters_lockHoursEnd = 0;
+        if (!cJSON_IsNull(cJSON_GetObjectItem(parameters, "remoteLock"))) {
+            json_getBool(parameters, "remoteLock", &app_parameters_remoteLock);
+        }
+        json_getInt(parameters, "lockHoursStart", &app_parameters_lockHoursStart);
+        json_getInt(parameters, "lockHoursEnd", &app_parameters_lockHoursEnd);
+        if (app_parameters_lockHoursStart < 0 || app_parameters_lockHoursStart > 1439 ||
+            app_parameters_lockHoursEnd < 0 || app_parameters_lockHoursEnd > 1439) {
+            app_parameters_lockHoursStart = app_parameters_lockHoursEnd = 0;
+        }
         if (app_parameters_quietHoursStart < 0 || app_parameters_quietHoursStart > 1439 ||
             app_parameters_quietHoursEnd < 0 || app_parameters_quietHoursEnd > 1439) {
             app_parameters_quietHoursStart = app_parameters_quietHoursEnd = 0;

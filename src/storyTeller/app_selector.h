@@ -245,6 +245,21 @@ void app_save(void) {
     }
 }
 
+// Set by telmiRemote after stories or music were sent / deleted over Wi-Fi.
+#define APP_CONTENT_CHANGED_FLAG "/tmp/.telmiContentChanged"
+
+// Reloads the stories and music lists when content changed, as soon as the app selector is shown
+// (never while a story or a track is open). Returns true if the lists were reset.
+bool app_reloadContentIfIdle(void) {
+    if (appOpened || access(APP_CONTENT_CHANGED_FLAG, F_OK) != 0) {
+        return false;
+    }
+    unlink(APP_CONTENT_CHANGED_FLAG);
+    stories_invalidateList();
+    musicplayer_invalidateList();
+    return true;
+}
+
 void app_init(void) {
     cJSON *savedState = json_load(APP_SAVEFILE);
     if (json_getInt(savedState, "app", &appIndex)) {

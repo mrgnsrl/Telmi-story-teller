@@ -41,19 +41,33 @@ envoyée par Telmi Sync depuis le démarrage (fait automatiquement dès que Telm
 
 Les paramètres modifiés à distance sont relus automatiquement par la console (vérification toutes les 2 s).
 
+## Mises à jour de Telmi OS
+
+- Chaque push sur la branche `feature/wifi-remote` du fork compile Telmi OS sur GitHub (workflow `release-fork.yml`)
+  et publie une release `1.10.1xx`. Telmi Sync (fork) vérifie ces releases, pas celles du dépôt d'origine.
+- **En Wi-Fi** : Telmi Sync vide le dossier d'attente (`DELETE /api/update`), envoie chaque fichier de
+  `TelmiOS_v<version>-update.zip` dans `Update/...`, puis valide (`PUT /api/update/commit` avec la liste et la taille
+  des fichiers). La console vérifie tout et marque la mise à jour prête (`/mnt/SDCARD/.update_staging/.ready`).
+- **Installation** au démarrage suivant par `.tmp_update/updater` : sauvegarde de `.tmp_update` dans
+  `.tmp_update_backup`, copie de la mise à jour, retour à la sauvegarde si la copie échoue.
+  Un envoi interrompu ne touche jamais au système en place.
+
 ## API (port 8080)
 
 Toutes les routes sauf `/api/info` exigent l'en-tête `X-Telmi-Token: <code>`.
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| GET | `/api/info` | `{"telmiRemote":1,"name":"..."}` — public, sert à la découverte |
+| GET | `/api/info` | `{"telmiRemote":2,"name":"...","version":"1.10.101","updatePending":false}` — public, sert à la découverte |
 | GET / PUT | `/api/parameters` | lit / modifie les paramètres (liste blanche et bornes) |
 | GET | `/api/list?type=stories\|music` | noms des dossiers / fichiers |
 | GET | `/api/stories` | `[{dir, uuid, title, version}]` lu dans `metadata.json` |
 | PUT | `/api/time?epoch=<s>&offset=<min>` | règle l'horloge (heure locale) pour les horaires calmes |
 | PUT | `/api/name?name=Salon` | nom affiché de la console (`Saves/.remoteName`) |
 | PUT | `/api/upload?path=Stories/<histoire>/<fichier>` | envoi d'un fichier (`.mp3 .png .json .txt`), aussi `Music/<fichier>` |
+| DELETE | `/api/update` | vide le dossier d'attente des mises à jour |
+| PUT | `/api/upload?path=Update/<chemin>` | fichier d'une mise à jour (tout type), mis en attente |
+| PUT | `/api/update/commit` | `{"files":[{"path","size"}]}` : vérifie et marque la mise à jour prête |
 | DELETE | `/api/item?path=Stories/<histoire>` | suppression d'une histoire ou d'un fichier musique |
 
 Limites connues : une histoire envoyée pendant que la console est allumée n'apparaît qu'au prochain démarrage ;

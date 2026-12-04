@@ -1,5 +1,35 @@
 #!/bin/sh
-cd /mnt/SDCARD/.tmp_update
+# Boot entry of Telmi OS.
+# Fork mrgnsrl: installs a Telmi OS update sent over Wi-Fi by Telmi Sync (staged in /mnt/SDCARD/.update_staging,
+# marked complete by telmiRemote with .ready) before starting the runtime.
+sd=/mnt/SDCARD
+staging=$sd/.update_staging
+
+if [ -f "$staging/.ready" ] && [ "$TELMI_UPDATE_APPLY" != "1" ]; then
+    # This file is about to be replaced: run the installation from a copy in /tmp.
+    cp "$0" /tmp/telmi_updater.sh
+    TELMI_UPDATE_APPLY=1 exec sh /tmp/telmi_updater.sh
+fi
+
+if [ "$TELMI_UPDATE_APPLY" = "1" ] && [ -f "$staging/.ready" ]; then
+    rm -f "$staging/.ready" "$staging"/.ready.tmp
+    rm -rf $sd/.tmp_update_backup
+    cp -a $sd/.tmp_update $sd/.tmp_update_backup
+    [ -f $sd/autorun.inf ] && cp -f $sd/autorun.inf $sd/.tmp_update_backup/autorun.inf
+    if cp -af "$staging"/. $sd/; then
+        sync
+        rm -rf "$staging"
+    else
+        # copy failed (SD full...): put the previous system back
+        rm -rf $sd/.tmp_update
+        mv $sd/.tmp_update_backup $sd/.tmp_update
+        [ -f $sd/.tmp_update/autorun.inf ] && mv -f $sd/.tmp_update/autorun.inf $sd/autorun.inf
+        rm -rf "$staging"
+    fi
+    sync
+fi
+
+cd $sd/.tmp_update
 ./runtime.sh
 
 # Turn off if runtime exits

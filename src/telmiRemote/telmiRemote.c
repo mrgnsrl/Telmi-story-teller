@@ -33,6 +33,12 @@
 #define NAME_PATH SD_ROOT "/Saves/.remoteName"
 #define NAME_MAX_LEN 32
 #define TIME_SYNCED_PATH "/tmp/.telmiTimeSynced"
+#define VERSION_PATH SD_ROOT "/.tmp_update/telmiVersion/version.txt"
+/* Telmi OS update sent over Wi-Fi: staged here, applied by .tmp_update/updater at next boot */
+#define UPDATE_STAGING SD_ROOT "/.update_staging"
+#define UPDATE_READY UPDATE_STAGING "/.ready"
+#define UPDATE_PREFIX "Update/"
+#define UPDATE_COMMIT_MAX (512 * 1024)
 #define TOKEN_LEN 6
 #define PATH_MAX_LEN 1024
 #define HEADER_MAX 8192
@@ -239,6 +245,26 @@ static bool hasAllowedExtension(const char *path) {
            strcasecmp(dot, ".json") == 0 || strcasecmp(dot, ".txt") == 0;
 }
 
+/* Counts the segments of a relative path; -1 if a segment is empty, ".", "..", or has a control char / backslash. */
+static int countSafeSegments(const char *rel) {
+    int segments = 0;
+    const char *seg = rel;
+    while (1) {
+        const char *end = strchr(seg, '/');
+        size_t len = end ? (size_t) (end - seg) : strlen(seg);
+        if (len == 0 || (len == 1 && seg[0] == '.') || (len == 2 && seg[0] == '.' && seg[1] == '.')) {
+            return -1;
+        }
+        for (size_t i = 0; i < len; i++) {
+            if ((unsigned char) seg[i] < 32 || seg[i] == '\\') return -1;
+        }
+        segments++;
+        if (!end) break;
+        seg = end + 1;
+    }
+    return segments;
+}
+
 /*
  * Accepts "Stories/<dir>[/...]" or "Music/<file>": no absolute path, no "..", no "."
  * segment, no empty segment, no backslash, no control character.
@@ -439,9 +465,20 @@ static void handlePutParameters(int fd, Request *req) {
 static void handleInfo(int fd) {
     char name[NAME_MAX_LEN + 8];
     readName(name, sizeof(name));
+    char version[32] = "";
+    FILE *vf = fopen(VERSION_PATH, "r");
+    if (vf != NULL) {
+        if (fgets(version, sizeof(version), vf)) {
+            version[strcspn(version, "\r\n ")] = '\0';
+        }
+        fclose(vf);
+    }
+    struct stat st;
     cJSON *obj = cJSON_CreateObject();
-    cJSON_AddNumberToObject(obj, "telmiRemote", 1);
+    cJSON_AddNumberToObject(obj, "telmiRemote", 2);
     cJSON_AddStringToObject(obj, "name", name);
+    cJSON_AddStringToObject(obj, "version", version[0] == 'v' ? version + 1 : version);
+    cJSON_AddBoolToObject(obj, "updatePending", stat(UPDATE_READY, &st) == 0);
     sendJson(fd, 200, "OK", obj);
     cJSON_Delete(obj);
 }
@@ -552,10 +589,26 @@ static void handlePutTime(int fd, Request *req) {
 /* Streams the body to <file>.part then renames it: an interrupted upload never replaces a file. */
 static void handleUpload(int fd, Request *req) {
     char rel[PATH_MAX_LEN];
+    char full[PATH_MAX_LEN], part[PATH_MAX_LEN + 8], dirPath[PATH_MAX_LEN];
     bool isMusic = false;
-    /* Music/<file>.mp3|png or Stories/<story>/<file>[...] */
-    if (!queryGet(req->query, "path", rel, sizeof(rel)) || !hasAllowedExtension(rel) ||
-        !isSafeRelPath(rel, 2, &isMusic) || (!isMusic && !isSafeRelPath(rel, 3, &isMusic))) {
+    if (!queryGet(req->query, "path", rel, sizeof(rel))) {
+        sendJsonError(fd, 400, "Bad Request", "invalid path");
+        return;
+    }
+    if (strncmp(rel, UPDATE_PREFIX, strlen(UPDATE_PREFIX)) == 0) {
+        /* Update/<path inside the update zip>: any file type, staged until the next boot */
+        const char *inner = rel + strlen(UPDATE_PREFIX);
+        int segments = countSafeSegments(inner);
+        if (segments < 1 || segments > 12) {
+            sendJsonError(fd, 400, "Bad Request", "invalid path");
+            return;
+        }
+        unlink(UPDATE_READY); /* a staging being modified is not ready any more */
+        snprintf(full, sizeof(full), "%s/%s", UPDATE_STAGING, inner);
+    } else if (hasAllowedExtension(rel) && isSafeRelPath(rel, 2, &isMusic) && (isMusic || isSafeRelPath(rel, 3, &isMusic))) {
+        /* Music/<file>.mp3|png or Stories/<story>/<file>[...] */
+        snprintf(full, sizeof(full), "%s/%s", SD_ROOT, rel);
+    } else {
         sendJsonError(fd, 400, "Bad Request", "invalid path");
         return;
     }
@@ -564,8 +617,6 @@ static void handleUpload(int fd, Request *req) {
         return;
     }
 
-    char full[PATH_MAX_LEN], part[PATH_MAX_LEN + 8], dirPath[PATH_MAX_LEN];
-    snprintf(full, sizeof(full), "%s/%s", SD_ROOT, rel);
     snprintf(part, sizeof(part), "%s.part", full);
     snprintf(dirPath, sizeof(dirPath), "%s", full);
     char *slash = strrchr(dirPath, '/');
@@ -624,6 +675,93 @@ static void handleDelete(int fd, Request *req) {
     }
     if (!removeRecursive(full)) {
         sendJsonError(fd, 500, "Internal Server Error", "cannot delete");
+        return;
+    }
+    sync();
+    sendOk(fd);
+}
+
+/* ------------------------------------------------------------------- update */
+
+/* Clears the staging folder before a new update is sent. */
+static void handleUpdateClear(int fd) {
+    struct stat st;
+    if (lstat(UPDATE_STAGING, &st) == 0 && !removeRecursive(UPDATE_STAGING)) {
+        sendJsonError(fd, 500, "Internal Server Error", "cannot clear staging");
+        return;
+    }
+    sendOk(fd);
+}
+
+/*
+ * Body: {"files":[{"path":".tmp_update/bin/storyTeller","size":123}, ...]}
+ * Every listed file must be in the staging folder with that exact size, then the
+ * staging is marked ready: .tmp_update/updater installs it at the next boot.
+ */
+static void handleUpdateCommit(int fd, Request *req) {
+    if (req->contentLength <= 0 || req->contentLength > UPDATE_COMMIT_MAX) {
+        sendJsonError(fd, 400, "Bad Request", "invalid body");
+        return;
+    }
+    size_t len = (size_t) req->contentLength;
+    char *body = malloc(len + 1);
+    if (body == NULL) {
+        sendJsonError(fd, 500, "Internal Server Error", "out of memory");
+        return;
+    }
+    size_t have = req->bodyStartLen < len ? req->bodyStartLen : len;
+    memcpy(body, req->bodyStart, have);
+    while (have < len) {
+        ssize_t n = recv(fd, body + have, len - have, 0);
+        if (n <= 0) {
+            free(body);
+            sendJsonError(fd, 400, "Bad Request", "body interrupted");
+            return;
+        }
+        have += (size_t) n;
+    }
+    body[len] = '\0';
+    cJSON *root = cJSON_Parse(body);
+    free(body);
+    cJSON *files = root ? cJSON_GetObjectItem(root, "files") : NULL;
+    if (!cJSON_IsArray(files) || cJSON_GetArraySize(files) == 0) {
+        cJSON_Delete(root);
+        sendJsonError(fd, 400, "Bad Request", "files list required");
+        return;
+    }
+    bool hasRuntime = false;
+    int count = 0;
+    cJSON *f;
+    cJSON_ArrayForEach(f, files) {
+        cJSON *path = cJSON_GetObjectItem(f, "path");
+        cJSON *size = cJSON_GetObjectItem(f, "size");
+        if (!cJSON_IsString(path) || !cJSON_IsNumber(size) || countSafeSegments(path->valuestring) < 1) {
+            cJSON_Delete(root);
+            sendJsonError(fd, 400, "Bad Request", "invalid file entry");
+            return;
+        }
+        char full[PATH_MAX_LEN];
+        snprintf(full, sizeof(full), "%s/%s", UPDATE_STAGING, path->valuestring);
+        struct stat st;
+        if (stat(full, &st) != 0 || !S_ISREG(st.st_mode) || (double) st.st_size != size->valuedouble) {
+            char msg[PATH_MAX_LEN + 32];
+            snprintf(msg, sizeof(msg), "missing or incomplete: %s", path->valuestring);
+            cJSON_Delete(root);
+            sendJsonError(fd, 409, "Conflict", msg);
+            return;
+        }
+        if (strcmp(path->valuestring, ".tmp_update/runtime.sh") == 0) hasRuntime = true;
+        count++;
+    }
+    cJSON_Delete(root);
+    if (!hasRuntime) {
+        sendJsonError(fd, 400, "Bad Request", "not a Telmi OS update");
+        return;
+    }
+    char line[32];
+    int n = snprintf(line, sizeof(line), "%d\n", count);
+    if (!writeFileAtomic(UPDATE_READY, line, (size_t) n)) {
+        sendJsonError(fd, 500, "Internal Server Error", "cannot mark update ready");
         return;
     }
     sync();
@@ -709,6 +847,10 @@ static void handleClient(int fd) {
         handleStories(fd);
     } else if (strcmp(req.path, "/api/name") == 0 && strcmp(req.method, "PUT") == 0) {
         handlePutName(fd, &req);
+    } else if (strcmp(req.path, "/api/update") == 0 && strcmp(req.method, "DELETE") == 0) {
+        handleUpdateClear(fd);
+    } else if (strcmp(req.path, "/api/update/commit") == 0 && strcmp(req.method, "PUT") == 0) {
+        handleUpdateCommit(fd, &req);
     } else if (strcmp(req.path, "/api/time") == 0 && strcmp(req.method, "PUT") == 0) {
         handlePutTime(fd, &req);
     } else if (strcmp(req.path, "/api/upload") == 0 && strcmp(req.method, "PUT") == 0) {

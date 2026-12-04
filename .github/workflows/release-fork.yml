@@ -1,0 +1,35 @@
+# Fork mrgnsrl: builds Telmi OS and publishes a release at each push on the fork branch.
+# Telmi Sync (fork mrgnsrl/Telmi-Sync) reads these releases to update consoles (SD card or Wi-Fi).
+name: Release (fork)
+
+on:
+  push:
+    branches: [feature/wifi-remote]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          base=$(make -s version)
+          major_minor=${base%.*}
+          echo "version=${major_minor}.$((100 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+
+      - name: Build in the Miyoo toolchain
+        run: make with-toolchain CMD="release VERSION_OVERRIDE=${{ steps.version.outputs.version }}"
+
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.version }}
+          name: TelmiOS ${{ steps.version.outputs.version }} (fork mrgnsrl)
+          target_commitish: ${{ github.sha }}
+          files: release/*.zip

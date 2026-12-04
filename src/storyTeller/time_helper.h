@@ -4,8 +4,12 @@
 #include <time.h>
 
 
+// Seconds of a monotonic clock: only used for durations. The wall clock can jump by years when
+// Telmi Sync sets the time over Wi-Fi (the console starts in 1970), which would wrongly end every timer.
 long int get_time(void) {
-    return (long int) time(0);
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long int) ts.tv_sec;
 }
 
 

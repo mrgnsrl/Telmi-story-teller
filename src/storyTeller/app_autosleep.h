@@ -13,7 +13,11 @@ static int app_autosleep_timeScreenOn = 0;
 static int app_autosleep_timeScreenOff = 0;
 
 long int autosleep_timestamp(void) {
-    return (long int) time(0);
+    // monotonic: the wall clock jumps from 1970 to today when Telmi Sync sets the time over Wi-Fi,
+    // which made the console believe it had been idle for decades and shut down
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long int) ts.tv_sec;
 }
 
 void autosleep_keepAwake(void)

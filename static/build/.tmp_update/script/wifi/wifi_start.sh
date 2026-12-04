@@ -30,8 +30,9 @@ fi
 status "config: $conf"
 
 find_bin() {
-    for p in "$(command -v "$1" 2>/dev/null)" "/customer/app/$1" "/config/$1" "$sysdir/bin/$1"; do
-        if [ -n "$p" ] && [ -x "$p" ]; then
+    for p in "$sysdir/wifi/$1" "$(command -v "$1" 2>/dev/null)" "/mnt/SDCARD/miyoo/app/$1" "/customer/app/$1" "/config/$1"; do
+        if [ -n "$p" ] && [ -f "$p" ]; then
+            chmod +x "$p" 2> /dev/null
             echo "$p"
             return 0
         fi
@@ -40,7 +41,29 @@ find_bin() {
 }
 
 if ! ifconfig wlan0 > /dev/null 2>&1; then
-    # Power the Wi-Fi chip (Mini Plus), then load its driver if needed.
+    # Same sequence as Onion OS: load the Wi-Fi driver (not in the firmware: shipped on the SD card),
+    # then power the chip (Mini Plus).
+    if ! lsmod 2> /dev/null | grep -q 8188fu; then
+        driver=""
+        for ko in $sysdir/wifi/8188fu.ko /mnt/SDCARD/8188fu.ko /config/8188fu.ko; do
+            if [ -f "$ko" ]; then
+                driver="$ko"
+                break
+            fi
+        done
+        if [ -z "$driver" ]; then
+            status "error: Wi-Fi driver 8188fu.ko not found on the SD card"
+            exit 1
+        fi
+        if insmod "$driver" 2>> "$status_file"; then
+            status "driver: $driver loaded"
+        else
+            status "driver: insmod $driver failed"
+        fi
+    else
+        status "driver: already loaded"
+    fi
+    ifconfig lo up 2> /dev/null
     if [ -x /customer/app/axp_test ]; then
         /customer/app/axp_test wifion > /dev/null 2>&1
         status "chip: axp_test wifion"
@@ -48,14 +71,6 @@ if ! ifconfig wlan0 > /dev/null 2>&1; then
         status "chip: /customer/app/axp_test not found"
     fi
     sleep 2
-    if ! ifconfig wlan0 > /dev/null 2>&1; then
-        for ko in /config/8188fu.ko /customer/app/8188fu.ko /mnt/SDCARD/8188fu.ko; do
-            if [ -f "$ko" ]; then
-                insmod "$ko" 2> /dev/null && status "driver: $ko loaded" && break
-            fi
-        done
-        sleep 2
-    fi
 fi
 
 if ! ifconfig wlan0 up 2> /dev/null; then

@@ -65,7 +65,7 @@ Toutes les routes sauf `/api/info` exigent l'en-tête `X-Telmi-Token: <code>`.
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/api/info` | `{"telmiRemote":2,"name":"...","version":"1.10.101","updatePending":false}` — public, sert à la découverte |
-| GET / PUT | `/api/parameters` | lit / modifie les paramètres (liste blanche et bornes) |
+| GET / PUT | `/api/parameters` | lit / modifie les paramètres (liste blanche et bornes), y compris ceux stockés en fichiers : `debugLogs`, `wifiSsid` + `wifiPassword` (`Saves/wifi.conf`), `remoteName`, `remoteToken` (actif immédiatement), `bootSplashscreen` (`Saves/.flashLogo`). Wi-Fi, logo et debug s'appliquent au prochain démarrage |
 | GET | `/api/list?type=stories\|music` | noms des dossiers / fichiers |
 | GET | `/api/stories` | `[{dir, uuid, title, version}]` lu dans `metadata.json` |
 | GET | `/api/logs` | mode debug et fin des journaux (`.tmp_update/logs/*.log`, 32 Ko max par fichier) |

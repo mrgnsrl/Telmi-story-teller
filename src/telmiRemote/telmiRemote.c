@@ -416,10 +416,136 @@ static bool setDebugEnabled(bool enabled) {
     return true;
 }
 
+/*
+ * Settings stored as files, editable like the others (SD card or Wi-Fi):
+ * debugLogs (logging flag), wifiSsid + wifiPassword (Saves/wifi.conf), remoteName, remoteToken,
+ * bootSplashscreen ("telmi" / "original" written to Saves/.flashLogo, applied at next boot).
+ */
+#define WIFI_CONF_PATH SD_ROOT "/Saves/wifi.conf"
+#define FLASH_LOGO_PATH SD_ROOT "/Saves/.flashLogo"
+
+typedef struct {
+    cJSON *debug, *ssid, *psk, *name, *token, *splash;
+} DeviceSettings;
+
+static void freeDeviceSettings(DeviceSettings *d) {
+    cJSON_Delete(d->debug);
+    cJSON_Delete(d->ssid);
+    cJSON_Delete(d->psk);
+    cJSON_Delete(d->name);
+    cJSON_Delete(d->token);
+    cJSON_Delete(d->splash);
+    memset(d, 0, sizeof(*d));
+}
+
+/* wpa_supplicant quoted strings: no double quote, no control character */
+static bool isWpaString(const char *v, size_t minLen, size_t maxLen) {
+    size_t len = strlen(v);
+    if (len < minLen || len > maxLen) return false;
+    for (const char *c = v; *c; c++) {
+        if (*c == '"' || (unsigned char) *c < 32) return false;
+    }
+    return true;
+}
+
+static bool detachDeviceSettings(cJSON *changes, DeviceSettings *d) {
+    memset(d, 0, sizeof(*d));
+    d->debug = cJSON_DetachItemFromObject(changes, "debugLogs");
+    d->ssid = cJSON_DetachItemFromObject(changes, "wifiSsid");
+    d->psk = cJSON_DetachItemFromObject(changes, "wifiPassword");
+    d->name = cJSON_DetachItemFromObject(changes, "remoteName");
+    d->token = cJSON_DetachItemFromObject(changes, "remoteToken");
+    d->splash = cJSON_DetachItemFromObject(changes, "bootSplashscreen");
+
+    if (d->debug && !cJSON_IsBool(d->debug)) return false;
+    if (d->ssid && !(cJSON_IsString(d->ssid) && (d->ssid->valuestring[0] == '\0' || isWpaString(d->ssid->valuestring, 1, 32)))) return false;
+    if (d->psk && !(cJSON_IsString(d->psk) && (d->psk->valuestring[0] == '\0' || isWpaString(d->psk->valuestring, 8, 63)))) return false;
+    if (d->psk && !d->ssid) return false; /* the password is only written with its network */
+    if (d->name && !(cJSON_IsString(d->name) && isWpaString(d->name->valuestring, 0, NAME_MAX_LEN))) return false;
+    if (d->token && !(cJSON_IsString(d->token) && (d->token->valuestring[0] == '\0' ||
+                      (strlen(d->token->valuestring) == TOKEN_LEN && strspn(d->token->valuestring, "0123456789") == TOKEN_LEN)))) return false;
+    if (d->splash && !(cJSON_IsString(d->splash) && (d->splash->valuestring[0] == '\0' ||
+                       strcmp(d->splash->valuestring, "telmi") == 0 || strcmp(d->splash->valuestring, "original") == 0))) return false;
+    return true;
+}
+
+static bool applyDeviceSettings(DeviceSettings *d) {
+    bool ok = true;
+    if (d->debug) {
+        ok = setDebugEnabled(cJSON_IsTrue(d->debug)) && ok;
+    }
+    if (d->ssid) {
+        if (d->ssid->valuestring[0] == '\0') {
+            ok = (unlink(WIFI_CONF_PATH) == 0 || errno == ENOENT) && ok; /* Wi-Fi off at next boot */
+        } else {
+            const char *psk = d->psk ? d->psk->valuestring : "";
+            char conf[512];
+            int n = psk[0] == '\0'
+                ? snprintf(conf, sizeof(conf), "ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\nnetwork={\n    ssid=\"%s\"\n    key_mgmt=NONE\n}\n", d->ssid->valuestring)
+                : snprintf(conf, sizeof(conf), "ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\nnetwork={\n    ssid=\"%s\"\n    psk=\"%s\"\n}\n", d->ssid->valuestring, psk);
+            ok = writeFileAtomic(WIFI_CONF_PATH, conf, (size_t) n) && ok;
+        }
+    }
+    if (d->name) {
+        const char *name = d->name->valuestring[0] ? d->name->valuestring : "Telmi";
+        char line[NAME_MAX_LEN + 8];
+        int n = snprintf(line, sizeof(line), "%s\n", name);
+        ok = writeFileAtomic(NAME_PATH, line, (size_t) n) && ok;
+    }
+    if (d->token && d->token->valuestring[0] != '\0') {
+        char line[16];
+        int n = snprintf(line, sizeof(line), "%s\n", d->token->valuestring);
+        if (writeFileAtomic(TOKEN_PATH, line, (size_t) n)) {
+            memcpy(accessToken, d->token->valuestring, TOKEN_LEN + 1); /* new code valid immediately */
+        } else {
+            ok = false;
+        }
+    }
+    if (d->splash && d->splash->valuestring[0] != '\0') {
+        ok = writeFileAtomic(FLASH_LOGO_PATH, d->splash->valuestring, strlen(d->splash->valuestring)) && ok;
+    }
+    sync();
+    return ok;
+}
+
+static void addDeviceSettings(cJSON *root) {
+    char name[NAME_MAX_LEN + 8];
+    readName(name, sizeof(name));
+    cJSON_AddStringToObject(root, "remoteName", name);
+    cJSON_AddStringToObject(root, "remoteToken", accessToken);
+
+    char ssid[64] = "", psk[80] = "";
+    FILE *fp = fopen(WIFI_CONF_PATH, "r");
+    if (fp != NULL) {
+        char line[256];
+        while (fgets(line, sizeof(line), fp)) {
+            char *p = line;
+            while (*p == ' ' || *p == '\t') p++;
+            if (strncmp(p, "ssid=\"", 6) == 0) sscanf(p + 6, "%63[^\"]", ssid);
+            if (strncmp(p, "psk=\"", 5) == 0) sscanf(p + 5, "%79[^\"]", psk);
+        }
+        fclose(fp);
+    }
+    cJSON_AddStringToObject(root, "wifiSsid", ssid);
+    cJSON_AddStringToObject(root, "wifiPassword", psk);
+
+    char splash[16] = "";
+    fp = fopen(FLASH_LOGO_PATH, "r");
+    if (fp != NULL) {
+        if (fgets(splash, sizeof(splash), fp)) splash[strcspn(splash, "\r\n")] = '\0';
+        fclose(fp);
+    }
+    cJSON_AddStringToObject(root, "bootSplashscreen", splash);
+}
+
 static void handleGetParameters(int fd) {
     cJSON *root = loadParameters();
-    cJSON_DeleteItemFromObject(root, "debugLogs");
+    const char *deviceKeys[] = {"debugLogs", "wifiSsid", "wifiPassword", "remoteName", "remoteToken", "bootSplashscreen"};
+    for (size_t i = 0; i < sizeof(deviceKeys) / sizeof(deviceKeys[0]); i++) {
+        cJSON_DeleteItemFromObject(root, deviceKeys[i]);
+    }
     cJSON_AddBoolToObject(root, "debugLogs", isDebugEnabled());
+    addDeviceSettings(root);
     sendJson(fd, 200, "OK", root);
     cJSON_Delete(root);
 }
@@ -438,17 +564,13 @@ static void handlePutParameters(int fd, Request *req) {
         return;
     }
 
-    /* debug mode first (not a .parameters key) */
-    cJSON *debug = cJSON_DetachItemFromObject(changes, "debugLogs");
-    if (debug != NULL) {
-        bool ok = cJSON_IsBool(debug) && setDebugEnabled(cJSON_IsTrue(debug));
-        cJSON_Delete(debug);
-        if (!ok) {
-            cJSON_Delete(changes);
-            sendJsonError(fd, 500, "Internal Server Error", "cannot change debug mode");
-            return;
-        }
-        sync();
+    /* settings that are files, not .parameters keys: validated now, applied after the others */
+    DeviceSettings device;
+    if (!detachDeviceSettings(changes, &device)) {
+        freeDeviceSettings(&device);
+        cJSON_Delete(changes);
+        sendJsonError(fd, 400, "Bad Request", "invalid device setting");
+        return;
     }
 
     /* validate everything first: all or nothing */
@@ -463,11 +585,20 @@ static void handlePutParameters(int fd, Request *req) {
         if (!valid) {
             char msg[128];
             snprintf(msg, sizeof(msg), "invalid parameter: %s", item->string ? item->string : "?");
+            freeDeviceSettings(&device);
             cJSON_Delete(changes);
             sendJsonError(fd, 400, "Bad Request", msg);
             return;
         }
     }
+
+    if (!applyDeviceSettings(&device)) {
+        freeDeviceSettings(&device);
+        cJSON_Delete(changes);
+        sendJsonError(fd, 500, "Internal Server Error", "cannot save device settings");
+        return;
+    }
+    freeDeviceSettings(&device);
 
     cJSON *root = loadParameters();
     for (cJSON *item = changes->child; item != NULL; item = item->next) {

@@ -7,6 +7,8 @@ saves=/mnt/SDCARD/Saves
 status_file=$saves/.wifiStatus
 logfile=wifi
 . $sysdir/script/log.sh
+# wpa_supplicant needs libnl-tiny.so, shipped next to it
+export LD_LIBRARY_PATH="$sysdir/wifi:/mnt/SDCARD/miyoo/lib:$LD_LIBRARY_PATH"
 
 status() {
     echo "$*" >> "$status_file"

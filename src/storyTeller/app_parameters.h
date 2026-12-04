@@ -16,6 +16,10 @@ static int app_parameters_screenOnInactivityTime = 120;
 static int app_parameters_screenOffInactivityTime = 300;
 static int app_parameters_musicInactivityTime = 3600;
 static int app_parameters_sleepTimerMinutes = 0; // 0 = disabled
+// Quiet hours: minutes since midnight, disabled when start == end. Volume capped to quietHoursVolumeMax.
+static int app_parameters_quietHoursStart = 0;
+static int app_parameters_quietHoursEnd = 0;
+static double app_parameters_quietHoursVolumeMax = 0.3;
 static bool app_parameters_storyDisplayTiles = false;
 static bool app_parameters_storyDisableNightMode = false;
 static bool app_parameters_storyDisableTimeline = false;
@@ -24,6 +28,9 @@ static bool app_parameters_musicDisableRepeatModes = false;
 #define APP_PARAMETERS_PATH "/mnt/SDCARD/Saves/.parameters"
 #define APP_PARAMETERS_RELOAD_CHECK_INTERVAL 2
 
+// Created by telmiRemote when Telmi Sync sets the clock: the console has no reliable clock otherwise.
+#define APP_PARAMETERS_TIME_SYNCED_PATH "/tmp/.telmiTimeSynced"
+
 static time_t app_parameters_mtime = 0;
 static time_t app_parameters_lastCheck = 0;
 
@@ -31,8 +38,34 @@ int parameters_getAudioVolumeStartup() {
     return (int) (app_parameters_audioVolumeStartup * app_parameters_systemAudioVolumeMax + 0.5);
 }
 
+/**
+ * True during the quiet hours, only when the clock was set by Telmi Sync since boot.
+ * The minute of the day uses the system clock as wall time (Telmi Sync sends local time).
+ */
+bool parameters_isQuietTime(void) {
+    if (app_parameters_quietHoursStart == app_parameters_quietHoursEnd) {
+        return false;
+    }
+    struct stat st;
+    if (stat(APP_PARAMETERS_TIME_SYNCED_PATH, &st) != 0) {
+        return false;
+    }
+    time_t now = time(NULL);
+    struct tm t;
+    gmtime_r(&now, &t);
+    int minute = t.tm_hour * 60 + t.tm_min;
+    if (app_parameters_quietHoursStart < app_parameters_quietHoursEnd) {
+        return minute >= app_parameters_quietHoursStart && minute < app_parameters_quietHoursEnd;
+    }
+    return minute >= app_parameters_quietHoursStart || minute < app_parameters_quietHoursEnd; // over midnight
+}
+
 int parameters_getAudioVolumeMax() {
-    return (int) (app_parameters_audioVolumeMax * app_parameters_systemAudioVolumeMax + 0.5);
+    double max = app_parameters_audioVolumeMax;
+    if (app_parameters_quietHoursVolumeMax < max && parameters_isQuietTime()) {
+        max = app_parameters_quietHoursVolumeMax;
+    }
+    return (int) (max * app_parameters_systemAudioVolumeMax + 0.5);
 }
 
 int parameters_getSystemAudioVolumeMax(void) {
@@ -106,6 +139,13 @@ void parameters_init(void) {
         json_getInt(parameters, "screenOffInactivityTime", &app_parameters_screenOffInactivityTime);
         json_getInt(parameters, "musicInactivityTime", &app_parameters_musicInactivityTime);
         json_getInt(parameters, "sleepTimerMinutes", &app_parameters_sleepTimerMinutes);
+        json_getInt(parameters, "quietHoursStart", &app_parameters_quietHoursStart);
+        json_getInt(parameters, "quietHoursEnd", &app_parameters_quietHoursEnd);
+        json_getDouble(parameters, "quietHoursVolumeMax", &app_parameters_quietHoursVolumeMax);
+        if (app_parameters_quietHoursStart < 0 || app_parameters_quietHoursStart > 1439 ||
+            app_parameters_quietHoursEnd < 0 || app_parameters_quietHoursEnd > 1439) {
+            app_parameters_quietHoursStart = app_parameters_quietHoursEnd = 0;
+        }
         if (app_parameters_sleepTimerMinutes < 0) {
             app_parameters_sleepTimerMinutes = 0;
         }

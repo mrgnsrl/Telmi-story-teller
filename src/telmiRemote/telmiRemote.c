@@ -32,6 +32,7 @@
 #define TOKEN_PATH SD_ROOT "/Saves/.remoteToken"
 #define NAME_PATH SD_ROOT "/Saves/.remoteName"
 #define NAME_MAX_LEN 32
+#define TIME_SYNCED_PATH "/tmp/.telmiTimeSynced"
 #define TOKEN_LEN 6
 #define PATH_MAX_LEN 1024
 #define HEADER_MAX 8192
@@ -347,6 +348,9 @@ static const ParamSpec PARAM_SPECS[] = {
     {"screenOffInactivityTime", P_INT, 10, 86400},
     {"musicInactivityTime", P_INT, 10, 86400},
     {"sleepTimerMinutes", P_INT, 0, 720},
+    {"quietHoursStart", P_INT, 0, 1439},
+    {"quietHoursEnd", P_INT, 0, 1439},
+    {"quietHoursVolumeMax", P_FRACTION, 0, 1},
     {"storyDisplayTiles", P_BOOL, 0, 1},
     {"storyDisableNightMode", P_BOOL, 0, 1},
     {"storyDisableTimeline", P_BOOL, 0, 1},
@@ -515,6 +519,36 @@ static void handleStories(int fd) {
     cJSON_Delete(array);
 }
 
+/*
+ * Sets the clock from Telmi Sync: epoch (UTC seconds) + offset (minutes east of UTC).
+ * The console has no time zone, so the clock is set to local wall time; the flag file
+ * tells storyTeller that the time can be trusted (quiet hours).
+ */
+static void handlePutTime(int fd, Request *req) {
+    char epochStr[24], offsetStr[16];
+    if (!queryGet(req->query, "epoch", epochStr, sizeof(epochStr)) || !queryGet(req->query, "offset", offsetStr, sizeof(offsetStr))) {
+        sendJsonError(fd, 400, "Bad Request", "epoch and offset required");
+        return;
+    }
+    char *end1 = NULL, *end2 = NULL;
+    long long epoch = strtoll(epochStr, &end1, 10);
+    long offset = strtol(offsetStr, &end2, 10);
+    if (*end1 != '\0' || *end2 != '\0' || epoch < 1600000000LL || epoch > 4102444800LL || offset < -840 || offset > 840) {
+        sendJsonError(fd, 400, "Bad Request", "invalid time");
+        return;
+    }
+    struct timeval tv = {(time_t) (epoch + offset * 60), 0};
+    if (settimeofday(&tv, NULL) != 0) {
+        sendJsonError(fd, 500, "Internal Server Error", "cannot set time");
+        return;
+    }
+    FILE *fp = fopen(TIME_SYNCED_PATH, "w");
+    if (fp != NULL) {
+        fclose(fp);
+    }
+    sendOk(fd);
+}
+
 /* Streams the body to <file>.part then renames it: an interrupted upload never replaces a file. */
 static void handleUpload(int fd, Request *req) {
     char rel[PATH_MAX_LEN];
@@ -675,6 +709,8 @@ static void handleClient(int fd) {
         handleStories(fd);
     } else if (strcmp(req.path, "/api/name") == 0 && strcmp(req.method, "PUT") == 0) {
         handlePutName(fd, &req);
+    } else if (strcmp(req.path, "/api/time") == 0 && strcmp(req.method, "PUT") == 0) {
+        handlePutTime(fd, &req);
     } else if (strcmp(req.path, "/api/upload") == 0 && strcmp(req.method, "PUT") == 0) {
         handleUpload(fd, &req);
     } else if (strcmp(req.path, "/api/item") == 0 && strcmp(req.method, "DELETE") == 0) {

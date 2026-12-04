@@ -32,6 +32,13 @@ Paramètre `sleepTimerMinutes` (0 = désactivée, max 720), dans `Saves/.paramet
 Seul le temps de lecture compte (pas la pause). À l'échéance, le volume baisse progressivement pendant
 20 s, puis la console s'éteint en sauvegardant la position de lecture.
 
+## Horaires calmes
+
+Paramètres `quietHoursStart` et `quietHoursEnd` (minutes depuis minuit, 0–1439, désactivé si égaux) et
+`quietHoursVolumeMax` (fraction 0–1). Pendant cette plage, le volume maximal est abaissé et le volume en cours
+est réduit s'il dépasse. La console n'ayant pas d'horloge fiable, la règle ne s'applique qu'une fois l'heure
+envoyée par Telmi Sync depuis le démarrage (fait automatiquement dès que Telmi Sync voit la console en Wi-Fi).
+
 Les paramètres modifiés à distance sont relus automatiquement par la console (vérification toutes les 2 s).
 
 ## API (port 8080)
@@ -44,6 +51,7 @@ Toutes les routes sauf `/api/info` exigent l'en-tête `X-Telmi-Token: <code>`.
 | GET / PUT | `/api/parameters` | lit / modifie les paramètres (liste blanche et bornes) |
 | GET | `/api/list?type=stories\|music` | noms des dossiers / fichiers |
 | GET | `/api/stories` | `[{dir, uuid, title, version}]` lu dans `metadata.json` |
+| PUT | `/api/time?epoch=<s>&offset=<min>` | règle l'horloge (heure locale) pour les horaires calmes |
 | PUT | `/api/name?name=Salon` | nom affiché de la console (`Saves/.remoteName`) |
 | PUT | `/api/upload?path=Stories/<histoire>/<fichier>` | envoi d'un fichier (`.mp3 .png .json .txt`), aussi `Music/<fichier>` |
 | DELETE | `/api/item?path=Stories/<histoire>` | suppression d'une histoire ou d'un fichier musique |

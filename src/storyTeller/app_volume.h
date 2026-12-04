@@ -32,6 +32,22 @@ bool app_volume_down(void) {
     return app_volume_show();
 }
 
+// Lowers the volume when it is above the allowed max (quiet hours starting). Checked every 5 s.
+bool app_volume_enforceMax(void) {
+    static long int lastCheck = 0;
+    long int now = get_time();
+    if (now - lastCheck < 5 && now >= lastCheck) {
+        return false;
+    }
+    lastCheck = now;
+    int max = parameters_getAudioVolumeMax();
+    if (app_volume_getCurrent() > max) {
+        settings_setVolume(max, true);
+        return true;
+    }
+    return false;
+}
+
 bool app_volume_checkDisplay(void) {
     if(app_volume_showed && app_volume_showedTime <= get_time()) {
         app_volume_showed = false;

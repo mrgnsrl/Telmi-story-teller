@@ -79,6 +79,7 @@ int main(int argc, char *argv[]) {
 
         bool forceRefreshScreen = applock_checkLock();
         forceRefreshScreen = app_volume_checkDisplay() || forceRefreshScreen;
+        forceRefreshScreen = app_volume_enforceMax() || forceRefreshScreen;
         forceRefreshScreen = app_brightness_checkDisplay() || forceRefreshScreen;
         if (parameters_reloadIfChanged()) {
             autosleep_setTimes(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());

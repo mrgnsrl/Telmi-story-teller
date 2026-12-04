@@ -39,6 +39,10 @@
 #define UPDATE_READY UPDATE_STAGING "/.ready"
 #define UPDATE_PREFIX "Update/"
 #define UPDATE_COMMIT_MAX (512 * 1024)
+/* Debug mode: runtime.sh and the scripts write logs only when this flag file exists */
+#define LOGGING_FLAG SD_ROOT "/.tmp_update/config/.logging"
+#define LOGS_DIR SD_ROOT "/.tmp_update/logs"
+#define LOG_TAIL_MAX (32 * 1024)
 #define TOKEN_LEN 6
 #define PATH_MAX_LEN 1024
 #define HEADER_MAX 8192
@@ -394,8 +398,28 @@ static cJSON *loadParameters(void) {
     return root;
 }
 
+static bool isDebugEnabled(void) {
+    struct stat st;
+    return stat(LOGGING_FLAG, &st) == 0;
+}
+
+/* "debugLogs" is not stored in .parameters: it is the presence of the logging flag file. */
+static bool setDebugEnabled(bool enabled) {
+    if (!enabled) {
+        return unlink(LOGGING_FLAG) == 0 || errno == ENOENT;
+    }
+    FILE *fp = fopen(LOGGING_FLAG, "w");
+    if (fp == NULL) {
+        return false;
+    }
+    fclose(fp);
+    return true;
+}
+
 static void handleGetParameters(int fd) {
     cJSON *root = loadParameters();
+    cJSON_DeleteItemFromObject(root, "debugLogs");
+    cJSON_AddBoolToObject(root, "debugLogs", isDebugEnabled());
     sendJson(fd, 200, "OK", root);
     cJSON_Delete(root);
 }
@@ -412,6 +436,19 @@ static void handlePutParameters(int fd, Request *req) {
         cJSON_Delete(changes);
         sendJsonError(fd, 400, "Bad Request", "body must be a JSON object");
         return;
+    }
+
+    /* debug mode first (not a .parameters key) */
+    cJSON *debug = cJSON_DetachItemFromObject(changes, "debugLogs");
+    if (debug != NULL) {
+        bool ok = cJSON_IsBool(debug) && setDebugEnabled(cJSON_IsTrue(debug));
+        cJSON_Delete(debug);
+        if (!ok) {
+            cJSON_Delete(changes);
+            sendJsonError(fd, 500, "Internal Server Error", "cannot change debug mode");
+            return;
+        }
+        sync();
     }
 
     /* validate everything first: all or nothing */
@@ -681,6 +718,45 @@ static void handleDelete(int fd, Request *req) {
     sendOk(fd);
 }
 
+/* --------------------------------------------------------------------- logs */
+
+/* {"debugLogs":bool,"files":{"wifi.log":"<last 32 KB>", ...}} */
+static void handleLogs(int fd) {
+    cJSON *obj = cJSON_CreateObject();
+    cJSON_AddBoolToObject(obj, "debugLogs", isDebugEnabled());
+    cJSON *files = cJSON_AddObjectToObject(obj, "files");
+    DIR *dir = opendir(LOGS_DIR);
+    if (dir != NULL) {
+        struct dirent *e;
+        while ((e = readdir(dir)) != NULL) {
+            size_t len = strlen(e->d_name);
+            if (e->d_name[0] == '.' || len < 5 || strcmp(e->d_name + len - 4, ".log") != 0) continue;
+            char path[PATH_MAX_LEN];
+            snprintf(path, sizeof(path), "%s/%s", LOGS_DIR, e->d_name);
+            FILE *fp = fopen(path, "r");
+            if (fp == NULL) continue;
+            fseek(fp, 0, SEEK_END);
+            long size = ftell(fp);
+            long start = size > LOG_TAIL_MAX ? size - LOG_TAIL_MAX : 0;
+            fseek(fp, start, SEEK_SET);
+            char *data = malloc((size_t) (size - start) + 1);
+            if (data != NULL) {
+                size_t n = fread(data, 1, (size_t) (size - start), fp);
+                data[n] = '\0';
+                for (size_t i = 0; i < n; i++) {
+                    if (data[i] == '\0') data[i] = ' ';
+                }
+                cJSON_AddStringToObject(files, e->d_name, data);
+                free(data);
+            }
+            fclose(fp);
+        }
+        closedir(dir);
+    }
+    sendJson(fd, 200, "OK", obj);
+    cJSON_Delete(obj);
+}
+
 /* ------------------------------------------------------------------- update */
 
 /* Clears the staging folder before a new update is sent. */
@@ -847,6 +923,8 @@ static void handleClient(int fd) {
         handleStories(fd);
     } else if (strcmp(req.path, "/api/name") == 0 && strcmp(req.method, "PUT") == 0) {
         handlePutName(fd, &req);
+    } else if (strcmp(req.path, "/api/logs") == 0 && strcmp(req.method, "GET") == 0) {
+        handleLogs(fd);
     } else if (strcmp(req.path, "/api/update") == 0 && strcmp(req.method, "DELETE") == 0) {
         handleUpdateClear(fd);
     } else if (strcmp(req.path, "/api/update/commit") == 0 && strcmp(req.method, "PUT") == 0) {

@@ -52,6 +52,12 @@ Les paramètres modifiés à distance sont relus automatiquement par la console 
   `.tmp_update_backup`, copie de la mise à jour, retour à la sauvegarde si la copie échoue.
   Un envoi interrompu ne touche jamais au système en place.
 
+## Mode debug
+
+`debugLogs` (dans les réglages de la console, par carte SD ou en Wi-Fi) crée ou supprime
+`.tmp_update/config/.logging`. Activé, Telmi OS écrit ses journaux dans `.tmp_update/logs/` (dont `wifi.log`),
+lisibles depuis Telmi Sync (`GET /api/logs`). Le changement prend effet au prochain démarrage.
+
 ## API (port 8080)
 
 Toutes les routes sauf `/api/info` exigent l'en-tête `X-Telmi-Token: <code>`.
@@ -62,6 +68,7 @@ Toutes les routes sauf `/api/info` exigent l'en-tête `X-Telmi-Token: <code>`.
 | GET / PUT | `/api/parameters` | lit / modifie les paramètres (liste blanche et bornes) |
 | GET | `/api/list?type=stories\|music` | noms des dossiers / fichiers |
 | GET | `/api/stories` | `[{dir, uuid, title, version}]` lu dans `metadata.json` |
+| GET | `/api/logs` | mode debug et fin des journaux (`.tmp_update/logs/*.log`, 32 Ko max par fichier) |
 | PUT | `/api/time?epoch=<s>&offset=<min>` | règle l'horloge (heure locale) pour les horaires calmes |
 | PUT | `/api/name?name=Salon` | nom affiché de la console (`Saves/.remoteName`) |
 | PUT | `/api/upload?path=Stories/<histoire>/<fichier>` | envoi d'un fichier (`.mp3 .png .json .txt`), aussi `Music/<fichier>` |

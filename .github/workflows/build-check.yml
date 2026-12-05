@@ -1,0 +1,16 @@
+# Fork mrgnsrl: compiles Telmi OS on development branches, without publishing a release
+# (consoles only see the releases of the fork branch, see release-fork.yml).
+name: Build check
+
+on:
+  push:
+    branches: ['dev/**']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in the Miyoo toolchain
+        run: make with-toolchain CMD="release VERSION_OVERRIDE=0.0.0-check"

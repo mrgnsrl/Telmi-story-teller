@@ -23,6 +23,9 @@
 #include "./app_sleeptimer.h"
 #include "./headphone.h"
 #include "./app_battery.h"
+#include "./app_stats.h"
+#include "./app_care.h"
+#include "./app_quickmenu.h"
 
 // Written by telmiRemote: "shutdown" or "reboot" requested from Telmi Sync
 #define POWER_ORDER_FLAG "/tmp/.telmiPowerOrder"
@@ -40,6 +43,12 @@
 static int input_fd;
 static struct input_event ev;
 static struct pollfd fds[1];
+
+static long long monotonic_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long) ts.tv_sec * 1000LL + ts.tv_nsec / 1000000;
+}
 
 bool keyinput_isValid(void) {
     read(input_fd, &ev, sizeof(ev));
@@ -63,6 +72,8 @@ int main(int argc, char *argv[]) {
         writeLog("storyTeller", msg);
     }
     parameters_init();
+    stats_init();
+    care_init();
     headphone_init();
     settings_setVolume(parameters_getAudioVolumeStartup(), true);
     settings_setBrightness(parameters_getScreenBrightnessStartup(), true, false);
@@ -77,6 +88,10 @@ int main(int argc, char *argv[]) {
     fds[0].events = POLLIN;
 
     bool rebootRequested = false;
+    bool batteryEmpty = false;
+    // START + SELECT held together for a second: quick menu (Wi-Fi)
+    bool startHeld = false, selectHeld = false, comboStarted = false, comboUsed = false;
+    long long comboSince = 0;
     bool isMenuPressed = false;
     bool menuPreventDefault = false;
     bool startPowerPressed = false;
@@ -88,6 +103,15 @@ int main(int argc, char *argv[]) {
         }
 
         bool forceRefreshScreen = applock_checkLock();
+        if (startHeld && selectHeld && !comboUsed && monotonic_ms() - comboSince >= 1000) {
+            comboUsed = true;
+            if (quickmenu_isOpen()) {
+                quickmenu_close();
+            } else {
+                quickmenu_open();
+            }
+            forceRefreshScreen = true;
+        }
         forceRefreshScreen = app_volume_checkDisplay() || forceRefreshScreen;
         forceRefreshScreen = app_volume_enforceMax() || forceRefreshScreen;
         forceRefreshScreen = app_brightness_checkDisplay() || forceRefreshScreen;
@@ -95,12 +119,40 @@ int main(int argc, char *argv[]) {
             autosleep_setTimes(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
             audio_setSpeakerProfile(parameters_getSpeakerProfile());
         }
-        // Parents' lock: playback paused, lock screen, only the power button works
+        // Parents' lock: playback paused, lock screen, only the power button works.
+        // Locked remotely, by the lock hours (bedtime) or by the daily listening limit;
+        // the night light stays available at bedtime and once the daily limit is reached.
         static time_t lockCheckedAt = 0;
         static bool remoteLocked = false;
         if (time(NULL) != lockCheckedAt) { // once per second is enough
             lockCheckedAt = time(NULL);
-            remoteLocked = parameters_isLocked();
+            bool playing = audio_isPlaying() && !audio_isPaused();
+            char listening[STR_MAX];
+            app_getListeningStory(listening, sizeof(listening));
+            stats_tick(playing && !app_isNightLight(), listening);
+            if (care_tick(playing && !app_isNightLight())) {
+                batteryEmpty = true;
+                goto exit_loop;
+            }
+
+            int lockReason = 0;
+            if (parameters_isRemoteLocked()) {
+                lockReason = LOCK_REASON_REMOTE;
+            } else if (!app_isNightLight() && parameters_isLocked()) {
+                lockReason = LOCK_REASON_HOURS;
+                parameters_lockUntil(video_lockUntil, sizeof(video_lockUntil));
+            } else if (!app_isNightLight() && care_isLimitLocked()) {
+                lockReason = LOCK_REASON_LIMIT;
+            }
+            if (lockReason != video_lockReason) {
+                video_lockReason = lockReason;
+                forceRefreshScreen = true;
+            }
+            remoteLocked = lockReason != 0;
+            if (remoteLocked && quickmenu_isOpen()) {
+                quickmenu_close();
+            }
+            forceRefreshScreen = quickmenu_tick() || forceRefreshScreen;
             app_reloadContentIfIdle();
 
             static time_t batteryWrittenAt = 0;
@@ -149,6 +201,11 @@ int main(int argc, char *argv[]) {
                 continue;
             }
             if (remoteLocked && ev.code != HW_BTN_POWER) {
+                // bedtime or daily limit: A opens the night light, nothing else
+                if (video_lockReason != LOCK_REASON_REMOTE && ev.value == RELEASED && (ev.code == HW_BTN_A || ev.code == HW_BTN_B)) {
+                    autosleep_keepAwake();
+                    app_openNightLight();
+                }
                 continue;
             }
             switch (ev.value) {
@@ -167,17 +224,74 @@ int main(int argc, char *argv[]) {
                                 startPowerPressed = true;
                             }
                             break;
+                        case HW_BTN_START:
+                        case HW_BTN_SELECT:
+                            if (ev.code == HW_BTN_START) {
+                                startHeld = true;
+                            } else {
+                                selectHeld = true;
+                            }
+                            if (startHeld && selectHeld && !comboStarted) {
+                                comboStarted = true;
+                                comboSince = monotonic_ms();
+                            }
+                            break;
                     }
                     break;
 
                 case RELEASED:
+                    if (ev.code == HW_BTN_START) {
+                        startHeld = false;
+                    } else if (ev.code == HW_BTN_SELECT) {
+                        selectHeld = false;
+                    }
                     if (applock_isLocked()) {
+                        if (!startHeld && !selectHeld) {
+                            comboStarted = comboUsed = false;
+                        }
                         if (ev.code == HW_BTN_MENU) {
                             forceRefreshScreen = applock_stopTimer() || forceRefreshScreen;
                         }
                         break;
                     }
                     autosleep_keepAwake();
+                    if (ev.code == HW_BTN_START || ev.code == HW_BTN_SELECT) {
+                        if (ev.code == HW_BTN_START) {
+                            startHeld = false;
+                        } else {
+                            selectHeld = false;
+                        }
+                        if (comboStarted) {
+                            // part of START + SELECT: no play / pause, no favorite
+                            if (!startHeld && !selectHeld) {
+                                comboStarted = false;
+                                comboUsed = false;
+                            }
+                            break;
+                        }
+                    }
+                    if (quickmenu_isOpen() && ev.code != HW_BTN_POWER && ev.code != HW_BTN_VOLUME_UP && ev.code != HW_BTN_VOLUME_DOWN && ev.code != HW_BTN_MENU) {
+                        switch (ev.code) {
+                            case HW_BTN_UP:
+                                quickmenu_up();
+                                break;
+                            case HW_BTN_DOWN:
+                                quickmenu_down();
+                                break;
+                            case HW_BTN_A:
+                                quickmenu_ok();
+                                break;
+                            case HW_BTN_B:
+                            case HW_BTN_X:
+                            case HW_BTN_Y:
+                                quickmenu_close();
+                                break;
+                            default:
+                                break;
+                        }
+                        forceRefreshScreen = true;
+                        break;
+                    }
                     switch (ev.code) {
                         case HW_BTN_POWER:
                             startPowerPressed = false;
@@ -211,9 +325,13 @@ int main(int argc, char *argv[]) {
                             }
                             break;
                         case HW_BTN_START:
-                        case HW_BTN_SELECT:
                             if (time_wait()) {
                                 app_pause();
+                            }
+                            break;
+                        case HW_BTN_SELECT:
+                            if (time_wait()) {
+                                app_select(); // favorites in the stories lists, play / pause elsewhere
                             }
                             break;
                         case HW_BTN_A:
@@ -266,6 +384,9 @@ int main(int argc, char *argv[]) {
             }
         }
 
+        if (video_messageChanged()) {
+            forceRefreshScreen = true;
+        }
         if (forceRefreshScreen) {
             app_forceRefreshScreen();
         }
@@ -273,6 +394,10 @@ int main(int argc, char *argv[]) {
 
 exit_loop:
     app_save();
+    stats_save();
+    if (batteryEmpty) {
+        writeLog("storyTeller", "battery empty: shutdown");
+    }
     display_setScreen(true);
     video_audio_quit();
     if (rebootRequested) {

@@ -18,6 +18,7 @@
 #include "./array_helper.h"
 #include "./time_helper.h"
 #include "./logs_helper.h"
+#include "./stories_library.h"
 
 #define SYSTEM_RESOURCES "/mnt/SDCARD/.tmp_update/res/"
 #define STORIES_RESOURCES "/mnt/SDCARD/Stories/"
@@ -85,6 +86,11 @@ static void (*callback_stories_nightMode)(void);
 static void (*callback_stories_reset)(void);
 
 static void (*callback_stories_audio_hook)(void);
+
+// Nothing to show: no story at all, or an empty view ("Reprendre" without last story nor favorites)
+static bool stories_isEmpty(void) {
+    return storiesCount == 0 || (storyActionKey[0] == '\0' && !storyAutoplay && !storiesNightModePlaying && libraryViewCount == 0);
+}
 
 int stories_getStoryIndex(char* name) {
     int min = 0, max = storiesCount;
@@ -733,6 +739,9 @@ void stories_readStage(void) {
         storyScreenEnabled = true;
         video_screenBlack();
         video_screenAddImage(story_image_path, cJSON_GetStringValue(imageJson), 0, 0, 640);
+        if (!storiesNightModeEnabled && library_isOptionListened(storiesList[storyIndex], storyJson, stageNode)) {
+            video_screenAddImage(SYSTEM_RESOURCES, "storytellerListened.png", 569, 15, 56);
+        }
         if (hasInventory) {
             stories_inventory_screenDraw();
         }
@@ -869,6 +878,9 @@ void stories_load(void) {
     }
 
     stories_loadCurrentSession();
+    if (!storiesNightModeEnabled) {
+        library_setLastStory(storiesList[storyIndex]);
+    }
 
     char story_path[STR_MAX];
     sprintf(story_path, "%s%s/nodes.json", STORIES_RESOURCES, storiesList[storyIndex]);
@@ -908,44 +920,72 @@ void stories_load(void) {
     stories_loadAction();
 }
 
+// Favorite star and folder count drawn on a cover (x, y, width of the cover)
+void stories_title_badges(int viewPos, int width, int x, int y) {
+    if (viewPos < 0 || viewPos >= libraryViewCount) {
+        return;
+    }
+    int index = libraryView[viewPos];
+    int size = width >= 640 ? 56 : 32;
+    if (library_isFavorite(index) && !libraryViewFolder[viewPos]) {
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFavorite.png", x + width - size - (width >= 640 ? 15 : 5), y + (width >= 640 ? 15 : 5), size);
+    }
+    if (libraryViewFolder[viewPos]) {
+        char count[16];
+        sprintf(count, "%i", library_folderSize(storiesCount, viewPos));
+        int bw = width >= 640 ? 120 : 64, bh = width >= 640 ? 44 : 26;
+        int bx = x + width - bw - (width >= 640 ? 15 : 5), by = y + (width >= 640 ? 480 : 128) - bh - (width >= 640 ? 15 : 5);
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFolder.png", bx, by, bw);
+        video_screenWriteFont(count, width >= 640 ? fontBold24 : fontBold18, colorPurple, bx + bw * 2 / 3, by + (width >= 640 ? 7 : 2), SDL_ALIGN_CENTER);
+    }
+}
+
 void stories_title_single(void) {
     char story_path[STR_MAX];
     sprintf(story_path, "%s%s/", STORIES_RESOURCES, storiesList[storyIndex]);
     video_drawRectangle(0, 0, 640, 480, 0, 0, 0);
     video_screenAddImage(story_path, "title.png", 0, 0, 640);
-    if (!storiesNightModeEnabled && storiesHasSaveList[storyIndex]) {
+    if (!storiesNightModeEnabled && storiesHasSaveList[storyIndex] && !library_currentIsFolder()) {
         video_screenAddImage(SYSTEM_RESOURCES, "storytellerResumeStory.png", 15, 15, 48);
+    }
+    stories_title_badges(libraryViewPos, 640, 0, 0);
+    if (libraryViewCount > 1) {
+        char position[32];
+        sprintf(position, "%i / %i", libraryViewPos + 1, libraryViewCount);
+        video_screenWriteFont(position, fontRegular18, colorWhite, 606, 450, SDL_ALIGN_RIGHT);
     }
     video_applyToVideo();
 }
 
 void stories_title_tile(int base, int pos) {
-    int sIndex = base + pos;
+    int viewPos = base + pos;
 
-    if (sIndex >= storiesCount) {
+    if (viewPos >= libraryViewCount) {
         return;
     }
+    int sIndex = libraryView[viewPos];
 
     int x = 33 + (pos % 3) * 201;
     int y = 28 + (pos / 3) * 148;
 
-    if (storyIndex == sIndex) {
+    if (libraryViewPos == viewPos) {
         video_drawRectangle(x - 5, y - 5, 181, 138, 255, 186, 0);
     }
     char story_path[STR_MAX];
     sprintf(story_path, "%s%s/", STORIES_RESOURCES, storiesList[sIndex]);
     video_drawRectangle(x, y, 171, 128, 0, 0, 0);
     video_screenAddImage(story_path, "title.png", x, y, 171);
-    if (!storiesNightModeEnabled && storiesHasSaveList[sIndex]) {
+    if (!storiesNightModeEnabled && storiesHasSaveList[sIndex] && !libraryViewFolder[viewPos]) {
         video_screenAddImage(SYSTEM_RESOURCES, "storytellerResumeStory.png", x + 5, y + 5, 48);
     }
+    stories_title_badges(viewPos, 171, x, y);
 }
 
 void stories_title_tiles(void) {
-    int page = storyIndex / 9;
+    int page = libraryViewPos / 9;
     int baseIndex = page * 9;
     char writePage[STR_MAX];
-    sprintf(writePage, "%i / %i", storyIndex + 1, storiesCount);
+    sprintf(writePage, "%i / %i", libraryViewPos + 1, libraryViewCount);
 
     video_screenAddImage(SYSTEM_RESOURCES, "storiesTiles.png", 0, 0, 640);
     stories_title_tile(baseIndex, 0);
@@ -969,12 +1009,22 @@ void stories_title(void) {
         video_displayImage(SYSTEM_RESOURCES, "noStory.png");
         return;
     }
-
-    if (storyIndex < 0) {
-        storyIndex = storiesCount - 1;
-    } else if (storyIndex >= storiesCount) {
-        storyIndex = 0;
+    if (libraryViewCount > 0 && (libraryViewPos >= libraryViewCount || libraryView[libraryViewPos] != storyIndex)) {
+        library_showStory(storiesList, storiesCount, storyIndex); // back from a story, or state restored at boot
     }
+    if (libraryViewCount == 0) {
+        audio_free_music();
+        callback_stories_audio_hook = NULL;
+        storyScreenEnabled = true;
+        display_setScreen(true);
+        video_screenBlack();
+        video_screenWriteFont("Rien à reprendre pour l'instant", fontBold24, colorOrange, 320, 180, SDL_ALIGN_CENTER);
+        video_screenWriteFont("Sur une histoire, appuie sur SELECT", fontRegular20, colorWhite, 320, 240, SDL_ALIGN_CENTER);
+        video_screenWriteFont("pour l'ajouter à tes favoris", fontRegular20, colorWhite, 320, 270, SDL_ALIGN_CENTER);
+        video_applyToVideo();
+        return;
+    }
+    storyIndex = libraryView[libraryViewPos];
 
     stories_autosleep_unlock();
     storyAutoplay = false;
@@ -1026,13 +1076,16 @@ void stories_setMode(int dm) {
 
 void stories_changeTitle(int direction) {
     if (!storyAutoplay && storyActionKey[0] == '\0') {
-        storyIndex += direction;
+        if (libraryViewCount > 0) {
+            libraryViewPos = ((libraryViewPos + direction) % libraryViewCount + libraryViewCount) % libraryViewCount;
+            storyIndex = libraryView[libraryViewPos];
+        }
         stories_title();
     }
 }
 
 void stories_up(void) {
-    if (storiesCount == 0) {
+    if (stories_isEmpty()) {
         return;
     }
 
@@ -1046,7 +1099,7 @@ void stories_up(void) {
 }
 
 void stories_down(void) {
-    if (storiesCount == 0) {
+    if (stories_isEmpty()) {
         return;
     }
 
@@ -1075,7 +1128,7 @@ void stories_rewind(double time) {
 }
 
 void stories_next(void) {
-    if (storiesCount == 0) {
+    if (stories_isEmpty()) {
         return;
     }
 
@@ -1092,7 +1145,7 @@ void stories_next(void) {
 }
 
 void stories_previous(void) {
-    if (storiesCount == 0) {
+    if (stories_isEmpty()) {
         return;
     }
 
@@ -1118,7 +1171,7 @@ void stories_forceRefreshScreen(void) {
 }
 
 void stories_menu(void) {
-    if (storiesCount == 0 || storiesNightModePlaying) {
+    if (stories_isEmpty() || storiesNightModePlaying) {
         return;
     }
 
@@ -1135,7 +1188,7 @@ void stories_menu(void) {
 }
 
 void stories_ok() {
-    if (storiesCount == 0) {
+    if (stories_isEmpty()) {
         return;
     }
 
@@ -1145,6 +1198,12 @@ void stories_ok() {
     }
 
     if (storyActionKey[0] == '\0') {
+        if (library_currentIsFolder()) {
+            library_openFolder(storiesList, storiesCount);
+            storyIndex = libraryView[libraryViewPos];
+            stories_title();
+            return;
+        }
         stories_load();
     } else {
         if (stories_nightMode_isPlaylistableAudio()) {
@@ -1165,13 +1224,19 @@ void stories_ok() {
 
 
 void stories_autoplay(void) {
+    if (!storiesNightModeEnabled && storyJson != NULL && storiesList != NULL) {
+        cJSON *stage = stories_getStage();
+        if (cJSON_IsString(cJSON_GetObjectItem(stage, "audio"))) {
+            library_markListened(storiesList[storyIndex], storyStageKey); // heard to its end
+        }
+    }
     storyOkAction = true;
     stories_ok();
 }
 
 
 void stories_pause(void) {
-    if (storiesCount == 0) {
+    if (stories_isEmpty()) {
         return;
     }
     if (stories_nightMode_isPlaylistableAudio()) {
@@ -1191,10 +1256,33 @@ void stories_pause(void) {
     }
 }
 
+// SELECT: on a cover, adds it to / removes it from the favorites; otherwise play / pause.
+void stories_select(void) {
+    if (!stories_isEmpty() && !storiesNightModeEnabled && storyActionKey[0] == '\0' && !storyAutoplay && !library_currentIsFolder()) {
+        bool favorite = library_toggleFavorite(storiesList, storiesCount, storyIndex);
+        if (!audio_playOverlay(favorite ? "/mnt/SDCARD/Saves/.voice/favorite_added.mp3" : "/mnt/SDCARD/Saves/.voice/favorite_removed.mp3")) {
+            // no voice installed: the star on the cover says it
+        }
+        if (storiesDiplayMode == STORIES_DISPLAY_MODE_SINGLE) {
+            stories_title_single();
+        } else {
+            stories_title_tiles();
+        }
+        return;
+    }
+    stories_pause();
+}
+
 bool stories_home(void) {
-    if (storiesCount == 0) {
+    if (stories_isEmpty()) {
         stories_nightMode_reset();
         return true;
+    }
+
+    if (storyActionKey[0] == '\0' && !storiesNightModePlaying && library_closeFolder(storiesList, storiesCount)) {
+        storyIndex = libraryView[libraryViewPos];
+        stories_title();
+        return false;
     }
 
     if (storyActionKey[0] == '\0' || storiesNightModePlaying) {
@@ -1263,6 +1351,7 @@ void stories_update(void) {
 
 void stories_init(void) {
     if (storiesList != NULL) {
+        library_buildView(storiesList, storiesCount);
         return stories_title();
     }
     video_displayImage(SYSTEM_RESOURCES, "loadingStories.png");
@@ -1327,6 +1416,9 @@ void stories_init(void) {
     }
     closedir(d);
 
+    library_load(STORIES_RESOURCES, storiesList, storiesCount);
+    library_buildView(storiesList, storiesCount);
+
     if (stories_loadSession(APP_SAVEFILE)) {
         if (storiesNightModeEnabled) {
             return stories_nightMode_resume();
@@ -1350,10 +1442,53 @@ void stories_invalidateList(void) {
     free(storiesHasSaveList);
     storiesHasSaveList = NULL;
     storiesCount = 0;
+    library_free();
+}
+
+// Folder name of the story being listened to (listening statistics). False if none.
+bool stories_getCurrentStoryDir(char *out, size_t size) {
+    const char *path = NULL;
+    if (storiesNightModeEnabled && storiesNightModePlaying &&
+        storiesNightModeIndex >= 0 && storiesNightModeIndex < MAX_STORIES_NIGHT_MODE) {
+        path = storiesNightModePlaylist[storiesNightModeIndex];
+    }
+    if (path != NULL && strncmp(path, STORIES_RESOURCES, strlen(STORIES_RESOURCES)) == 0) {
+        const char *dir = path + strlen(STORIES_RESOURCES);
+        size_t len = strcspn(dir, "/");
+        if (len == 0 || len >= size) {
+            return false;
+        }
+        memcpy(out, dir, len);
+        out[len] = '\0';
+        return true;
+    }
+    if (!storiesNightModeEnabled && storyJson != NULL && storiesList != NULL && storyIndex >= 0 && storyIndex < storiesCount) {
+        snprintf(out, size, "%s", storiesList[storyIndex]);
+        return true;
+    }
+    return false;
 }
 
 void stories_initNightMode(void) {
     storiesNightModeEnabled = true;
+    libraryViewMode = LIBRARY_VIEW_ALL;
+    stories_init();
+}
+
+void stories_initAll(void) {
+    storiesNightModeEnabled = false;
+    if (libraryViewMode == LIBRARY_VIEW_RESUME) {
+        libraryViewMode = LIBRARY_VIEW_ALL;
+        libraryViewPos = 0;
+    }
+    stories_init();
+}
+
+// Menu "Reprendre": the last story listened to, then the favorites.
+void stories_initResume(void) {
+    storiesNightModeEnabled = false;
+    libraryViewMode = LIBRARY_VIEW_RESUME;
+    libraryViewPos = 0;
     stories_init();
 }
 

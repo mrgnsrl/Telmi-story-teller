@@ -6,6 +6,7 @@
 #endif
 
 #include <fcntl.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -19,6 +20,7 @@
 #include "mpg123/mpg123.h"
 #include "utils/file.h"
 #include "utils/str.h"
+#include "utils/json.h"
 #include "./logs_helper.h"
 #include "./crypt_helpers.h"
 #include "./speaker_dsp.h"
@@ -279,6 +281,10 @@ static bool isFinished = true;
 static bool seekRequested = false;
 static double seekTarget = 0.0;
 static float audioFadeGain = 1.0f; // software gain used by the sleep timer fade-out
+// Loudness correction of the current file (gains.json written by Telmi Sync next to the audio files):
+// every story plays at the same loudness without re-encoding the files.
+static float audioTrackGain = 1.0f;
+static unsigned int audioTrackSerial = 0; // changes with every file played
 
 #define AUDIO_DURATION_CACHE_SIZE 128
 
@@ -306,9 +312,124 @@ static off_t mp3_frameForTime(mpg123_handle *handle, double time) {
     return frame;
 }
 
+// ---------------------------------------------------------------- overlay voice and ambient sounds
+//
+// Overlay: a short system message ("il reste 5 minutes", "je suis fatiguée") played over the story,
+// which is turned down meanwhile. Ambient: night light sounds synthesized here, so no sound file is needed.
+#define AMBIENT_NONE 0
+#define AMBIENT_RAIN 1
+#define AMBIENT_WAVES 2
+#define AMBIENT_SOFT 3
+#define AMBIENT_COUNT 4
+#define AUDIO_MIX_BYTES (MP3_AUDIO_BUFFER_SAMPLES * MP3_AUDIO_CHANNELS * (int) sizeof(int16_t))
+
+static mpg123_handle *voiceMpg = NULL;
+static int voiceFd = -1;
+static unsigned char voiceBuffer[AUDIO_MIX_BYTES];
+static int ambientType = AMBIENT_NONE;
+static uint32_t ambientSeed = 0x9e3779b9u;
+static float ambientBrown = 0.0f, ambientLow = 0.0f, ambientHigh = 0.0f, ambientDrop = 0.0f;
+static float ambientPink[7] = {0};
+static double ambientPhase = 0.0;
+
+static void audio_closeVoiceLocked(void) {
+    if (voiceMpg != NULL) {
+        mpg123_close(voiceMpg);
+        mpg123_delete(voiceMpg);
+        voiceMpg = NULL;
+    }
+    if (voiceFd >= 0) {
+        close(voiceFd);
+        voiceFd = -1;
+    }
+}
+
+static inline float ambient_white(void) {
+    ambientSeed ^= ambientSeed << 13;
+    ambientSeed ^= ambientSeed >> 17;
+    ambientSeed ^= ambientSeed << 5;
+    return (float) (int32_t) ambientSeed / 2147483648.0f;
+}
+
+// Paul Kellet's pink noise filter
+static inline float ambient_pinkSample(float w) {
+    ambientPink[0] = 0.99886f * ambientPink[0] + w * 0.0555179f;
+    ambientPink[1] = 0.99332f * ambientPink[1] + w * 0.0750759f;
+    ambientPink[2] = 0.96900f * ambientPink[2] + w * 0.1538520f;
+    ambientPink[3] = 0.86650f * ambientPink[3] + w * 0.3104856f;
+    ambientPink[4] = 0.55000f * ambientPink[4] + w * 0.5329522f;
+    ambientPink[5] = -0.7616f * ambientPink[5] - w * 0.0168980f;
+    float pink = ambientPink[0] + ambientPink[1] + ambientPink[2] + ambientPink[3] + ambientPink[4] + ambientPink[5] + ambientPink[6] + w * 0.5362f;
+    ambientPink[6] = w * 0.115926f;
+    return pink * 0.11f;
+}
+
+static void audio_ambientFill(int16_t *out, size_t frames) {
+    const double waveStep = 2.0 * M_PI * 0.075 / (double) MP3_AUDIO_SAMPLE_RATE; // a wave every ~13 s
+    for (size_t i = 0; i < frames; i++) {
+        float w = ambient_white(), v = 0.0f;
+        switch (ambientType) {
+            case AMBIENT_RAIN: {
+                float pink = ambient_pinkSample(w);
+                ambientHigh += 0.12f * (pink - ambientHigh);
+                v = (pink - ambientHigh) * 1.6f; // light hiss of the rain
+                if ((ambientSeed & 0x3fffu) == 0) {
+                    ambientDrop = 0.5f + 0.5f * ambient_white(); // a drop
+                }
+                v += ambientDrop * ambient_white() * 0.35f;
+                ambientDrop *= 0.996f;
+                break;
+            }
+            case AMBIENT_WAVES: {
+                ambientBrown = (ambientBrown + 0.02f * w) / 1.02f;
+                double swell = 0.5 + 0.5 * sin(ambientPhase);
+                ambientPhase += waveStep;
+                if (ambientPhase > 2.0 * M_PI) {
+                    ambientPhase -= 2.0 * M_PI;
+                }
+                v = ambientBrown * 3.5f * (float) (0.2 + 0.8 * swell * swell);
+                break;
+            }
+            case AMBIENT_SOFT: {
+                float pink = ambient_pinkSample(w);
+                ambientLow += 0.08f * (pink - ambientLow);
+                v = ambientLow * 1.8f; // soft "shhh"
+                break;
+            }
+            default:
+                break;
+        }
+        if (v > 1.0f) v = 1.0f;
+        if (v < -1.0f) v = -1.0f;
+        int16_t sample = (int16_t) (v * 9000.0f);
+        out[i * 2] = sample;
+        out[i * 2 + 1] = sample;
+    }
+}
+
+// Mixes the overlay voice into the stream; the rest is turned down while it speaks.
+static void audio_mixVoiceLocked(int16_t *out, int len) {
+    if (voiceMpg == NULL || len > AUDIO_MIX_BYTES) {
+        return;
+    }
+    size_t done = 0;
+    int result = mpg123_decode(voiceMpg, NULL, 0, voiceBuffer, (size_t) len, &done);
+    if (!(result == MPG123_OK || result == MPG123_NEW_FORMAT) || done == 0) {
+        audio_closeVoiceLocked();
+        return;
+    }
+    int16_t *voice = (int16_t *) voiceBuffer;
+    size_t count = (size_t) len / sizeof(int16_t), voiceCount = done / sizeof(int16_t);
+    for (size_t i = 0; i < count; i++) {
+        int mixed = (int) ((float) out[i] * 0.3f) + (i < voiceCount ? voice[i] : 0);
+        out[i] = (int16_t) (mixed > 32767 ? 32767 : (mixed < -32768 ? -32768 : mixed));
+    }
+}
+
 static void audio_callback(void *userdata, Uint8 *stream, int len) {
     (void) userdata;
     pthread_mutex_lock(&audioMutex);
+    memset(stream, 0, len);
     if (mpg != NULL && seekRequested) {
         seekRequested = false;
         off_t frame = mp3_frameForTime(mpg, seekTarget);
@@ -316,40 +437,98 @@ static void audio_callback(void *userdata, Uint8 *stream, int len) {
             currentPosition = seekTarget;
         }
     }
-    if (mpg == NULL) {
-        memset(stream, 0, len);
-        pthread_mutex_unlock(&audioMutex);
-        return;
-    }
-    if (isPaused || isFinished) {
-        memset(stream, 0, len);
-        pthread_mutex_unlock(&audioMutex);
-        return;
-    }
-    size_t done = 0;
-    int result = mpg123_decode(mpg, NULL, 0, stream, (size_t) len, &done);
-    if (result == MPG123_OK || result == MPG123_NEW_FORMAT) {
-        if (done > 0) {
-            speakerDsp_process((int16_t *) stream, done / (sizeof(int16_t) * MP3_AUDIO_CHANNELS));
-            if (audioFadeGain < 0.999f) {
-                int16_t *samples = (int16_t *) stream;
-                size_t count = done / sizeof(int16_t);
-                for (size_t i = 0; i < count; i++) {
-                    samples[i] = (int16_t) ((float) samples[i] * audioFadeGain);
+    bool produced = false;
+    if (mpg != NULL && !isPaused && !isFinished) {
+        size_t done = 0;
+        int result = mpg123_decode(mpg, NULL, 0, stream, (size_t) len, &done);
+        if (result == MPG123_OK || result == MPG123_NEW_FORMAT) {
+            if (done > 0) {
+                produced = true;
+                if (audioTrackGain < 0.999f || audioTrackGain > 1.001f) {
+                    int16_t *samples = (int16_t *) stream;
+                    size_t count = done / sizeof(int16_t);
+                    for (size_t i = 0; i < count; i++) {
+                        float v = (float) samples[i] * audioTrackGain;
+                        samples[i] = (int16_t) (v > 32767.0f ? 32767.0f : (v < -32768.0f ? -32768.0f : v));
+                    }
                 }
+                if (done < (size_t) len) {
+                    memset(stream + done, 0, len - (int) done);
+                }
+                currentPosition += (double) done / (2.0 * (double) MP3_AUDIO_CHANNELS * (double) MP3_AUDIO_SAMPLE_RATE);
             }
-            if (done < (size_t) len) {
-                memset(stream + done, 0, len - (int) done);
-            }
-            currentPosition += (double) done / (2.0 * (double) MP3_AUDIO_CHANNELS * (double) MP3_AUDIO_SAMPLE_RATE);
         } else {
-            memset(stream, 0, len);
+            isFinished = true;
+            isPlaying = false;
         }
-    } else {
-        isFinished = true;
-        isPlaying = false;
-        memset(stream, 0, len);
     }
+    if (!produced && ambientType != AMBIENT_NONE) {
+        audio_ambientFill((int16_t *) stream, (size_t) len / (sizeof(int16_t) * MP3_AUDIO_CHANNELS));
+        produced = true;
+    }
+    if (voiceMpg != NULL) {
+        audio_mixVoiceLocked((int16_t *) stream, len);
+        produced = true;
+    }
+    if (produced) {
+        speakerDsp_process((int16_t *) stream, (size_t) len / (sizeof(int16_t) * MP3_AUDIO_CHANNELS));
+        if (audioFadeGain < 0.999f) {
+            int16_t *samples = (int16_t *) stream;
+            size_t count = (size_t) len / sizeof(int16_t);
+            for (size_t i = 0; i < count; i++) {
+                samples[i] = (int16_t) ((float) samples[i] * audioFadeGain);
+            }
+        }
+    }
+    pthread_mutex_unlock(&audioMutex);
+}
+
+/**
+ * Plays a short message over what is playing (story, music, ambient sound, or silence).
+ * @return false if the file cannot be read (no message installed by Telmi Sync)
+ */
+bool audio_playOverlay(const char *path) {
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        return false;
+    }
+    int error = 0;
+    mpg123_handle *handle = mpg123_new(NULL, &error);
+    if (handle == NULL || mpg123_open_fd(handle, fd) != MPG123_OK) {
+        if (handle != NULL) {
+            mpg123_delete(handle);
+        }
+        close(fd);
+        return false;
+    }
+    mpg123_format_none(handle);
+    mpg123_format(handle, MP3_AUDIO_SAMPLE_RATE, MP3_AUDIO_CHANNELS, MPG123_ENC_SIGNED_16);
+    pthread_mutex_lock(&audioMutex);
+    audio_closeVoiceLocked();
+    voiceMpg = handle;
+    voiceFd = fd;
+    pthread_mutex_unlock(&audioMutex);
+    return true;
+}
+
+unsigned int audio_getTrackSerial(void) {
+    pthread_mutex_lock(&audioMutex);
+    unsigned int serial = audioTrackSerial;
+    pthread_mutex_unlock(&audioMutex);
+    return serial;
+}
+
+bool audio_isOverlayPlaying(void) {
+    pthread_mutex_lock(&audioMutex);
+    bool playing = voiceMpg != NULL;
+    pthread_mutex_unlock(&audioMutex);
+    return playing;
+}
+
+// Night light sound (AMBIENT_*), heard only when no story or track is playing.
+void audio_setAmbient(int type) {
+    pthread_mutex_lock(&audioMutex);
+    ambientType = (type >= 0 && type < AMBIENT_COUNT) ? type : AMBIENT_NONE;
     pthread_mutex_unlock(&audioMutex);
 }
 
@@ -486,6 +665,8 @@ void audio_setPosition(double position) {
 void audio_play_path(char *soundPath, double position, bool askDuration) {
     pthread_mutex_lock(&audioMutex);
     audio_closeLocked();
+    audioTrackGain = 1.0f;
+    audioTrackSerial++;
     musicDuration = 0.0;
     if (position < 0.0) {
         position = 0.0;
@@ -560,10 +741,34 @@ void audio_play_path(char *soundPath, double position, bool askDuration) {
     pthread_mutex_unlock(&audioMutex);
 }
 
+static char audioGainsDir[STR_MAX * 2] = {'\0'};
+static cJSON *audioGains = NULL;
+
+// Gain of a file from <dir>gains.json ({"file.mp3": -4.5} in dB), limited to -15..+8 dB. 1.0 when unknown.
+static float audio_gainFor(const char *dir, const char *name) {
+    if (strcmp(dir, audioGainsDir) != 0) {
+        cJSON_Delete(audioGains);
+        char gainsPath[STR_MAX * 2 + 16];
+        snprintf(gainsPath, sizeof(gainsPath), "%sgains.json", dir);
+        audioGains = is_file(gainsPath) ? json_load(gainsPath) : NULL;
+        snprintf(audioGainsDir, sizeof(audioGainsDir), "%s", dir);
+    }
+    cJSON *db = cJSON_GetObjectItem(audioGains, name);
+    if (!cJSON_IsNumber(db)) {
+        return 1.0f;
+    }
+    double value = db->valuedouble < -15.0 ? -15.0 : (db->valuedouble > 8.0 ? 8.0 : db->valuedouble);
+    return (float) pow(10.0, value / 20.0);
+}
+
 void audio_play(const char *dir, const char *name, double position, bool askDuration) {
     char soundPath[STR_MAX * 2];
     snprintf(soundPath, sizeof(soundPath), "%s%s", dir, name);
+    float gain = audio_gainFor(dir, name);
     audio_play_path(soundPath, position, askDuration);
+    pthread_mutex_lock(&audioMutex);
+    audioTrackGain = gain;
+    pthread_mutex_unlock(&audioMutex);
 }
 
 void mp3_reader_init(void) {
@@ -587,6 +792,7 @@ void mp3_reader_init(void) {
 void mp3_reader_quit(void) {
     pthread_mutex_lock(&audioMutex);
     audio_closeLocked();
+    audio_closeVoiceLocked();
     pthread_mutex_unlock(&audioMutex);
     SDL_CloseAudio();
     mpg123_exit();

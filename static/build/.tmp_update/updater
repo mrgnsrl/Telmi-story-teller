@@ -4,6 +4,36 @@
 # marked complete by telmiRemote with .ready) before starting the runtime.
 sd=/mnt/SDCARD
 staging=$sd/.update_staging
+# Safe update: after an installation, storyTeller deletes .update_trial once it has run for 20 s.
+# If the console fails to get there 3 boots in a row, the previous system (.tmp_update_backup) comes back.
+trial=$sd/.update_trial
+
+if [ -f "$trial" ] && [ -z "$TELMI_UPDATE_APPLY" ]; then
+    n=$(cat "$trial" 2> /dev/null)
+    case "$n" in
+        '' | *[!0-9]*) n=0 ;;
+    esac
+    if [ "$n" -ge 2 ] && [ -d $sd/.tmp_update_backup ]; then
+        cp "$0" /tmp/telmi_updater.sh
+        TELMI_UPDATE_APPLY=rollback exec sh /tmp/telmi_updater.sh
+    fi
+    echo $((n + 1)) > "$trial"
+    sync
+fi
+
+if [ "$TELMI_UPDATE_APPLY" = "rollback" ]; then
+    rm -rf $sd/.tmp_update_failed
+    if mv $sd/.tmp_update $sd/.tmp_update_failed && mv $sd/.tmp_update_backup $sd/.tmp_update; then
+        [ -f $sd/.tmp_update/autorun.inf ] && mv -f $sd/.tmp_update/autorun.inf $sd/autorun.inf
+        rm -rf $sd/.tmp_update_failed
+        mkdir -p $sd/Saves
+        date '+%Y-%m-%d %H:%M:%S' > $sd/Saves/.updateRolledBack
+    elif [ ! -d $sd/.tmp_update ]; then
+        mv $sd/.tmp_update_failed $sd/.tmp_update
+    fi
+    rm -f "$trial"
+    sync
+fi
 
 if [ -f "$staging/.ready" ] && [ "$TELMI_UPDATE_APPLY" != "1" ]; then
     # This file is about to be replaced: run the installation from a copy in /tmp.
@@ -17,6 +47,8 @@ if [ "$TELMI_UPDATE_APPLY" = "1" ] && [ -f "$staging/.ready" ]; then
     cp -a $sd/.tmp_update $sd/.tmp_update_backup
     [ -f $sd/autorun.inf ] && cp -f $sd/autorun.inf $sd/.tmp_update_backup/autorun.inf
     if cp -af "$staging"/. $sd/; then
+        echo 0 > "$trial"
+        rm -f $sd/Saves/.updateRolledBack
         sync
         rm -rf "$staging"
     else

@@ -89,7 +89,7 @@ int main(int argc, char *argv[]) {
 
     bool rebootRequested = false;
     bool batteryEmpty = false;
-    // START + SELECT held together for a second: quick menu (Wi-Fi)
+    // START + SELECT held together for 3 seconds: quick menu (Wi-Fi)
     bool startHeld = false, selectHeld = false, comboStarted = false, comboUsed = false;
     long long comboSince = 0;
     bool isMenuPressed = false;
@@ -103,7 +103,7 @@ int main(int argc, char *argv[]) {
         }
 
         bool forceRefreshScreen = applock_checkLock();
-        if (startHeld && selectHeld && !comboUsed && monotonic_ms() - comboSince >= 1000) {
+        if (startHeld && selectHeld && !comboUsed && monotonic_ms() - comboSince >= 3000) {
             comboUsed = true;
             if (quickmenu_isOpen()) {
                 quickmenu_close();

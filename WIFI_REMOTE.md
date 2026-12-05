@@ -76,7 +76,7 @@ Messages parlés générés par Telmi Sync (Piper) et envoyés dans `Saves/.voic
 `wifiMode` : 0 toujours, 1 seulement en charge, 2 seulement entre `wifiHoursStart` et `wifiHoursEnd`. Un changement
 doit durer 60 s, et le Wi-Fi n'est jamais coupé pendant un transfert (fichier `/tmp/.telmiRemoteActive`).
 
-**Menu rapide** : START + SELECT maintenus ensemble 1 seconde ouvrent un petit menu pour activer ou désactiver le Wi-Fi
+**Menu rapide** : START + SELECT maintenus ensemble 3 secondes ouvrent un petit menu pour activer ou désactiver le Wi-Fi
 (le choix tient jusqu'à ce que le mode automatique change de lui-même : branchement du chargeur, début ou fin de la
 plage horaire) ; il affiche aussi l'adresse de la console et son code d'accès. B ferme le menu.
 

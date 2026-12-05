@@ -12,7 +12,7 @@
 #include "./sdl_helper.h"
 
 //
-// Quick menu, opened by holding START + SELECT together for a second: switch the Wi-Fi on or off
+// Quick menu, opened by holding START + SELECT together for 3 seconds: switch the Wi-Fi on or off
 // (until the automatic Wi-Fi mode changes by itself) and see what Telmi Sync needs to connect.
 // UP / DOWN choose, A validates, B / X / Y / START + SELECT close. Playback goes on underneath.
 //

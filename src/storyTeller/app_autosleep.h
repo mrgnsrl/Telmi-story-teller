@@ -11,6 +11,8 @@ static bool app_autosleep_locked = false;
 static long int app_autosleep_time = 0;
 static int app_autosleep_timeScreenOn = 0;
 static int app_autosleep_timeScreenOff = 0;
+// The screen was switched off for inactivity (not by a story): the next button only wakes it up.
+static bool app_autosleep_screenSlept = false;
 
 long int autosleep_timestamp(void) {
     // monotonic: the wall clock jumps from 1970 to today when Telmi Sync sets the time over Wi-Fi,
@@ -29,13 +31,33 @@ void autosleep_keepAwake(void)
     }
 }
 
+// Inactivity, in two steps: screen on -> after timeScreenOn the screen goes to sleep (off);
+// screen off -> after timeScreenOff the console shuts down. True = time to shut down.
 bool autosleep_isSleepingTime(void)
 {
     long int cTime = autosleep_timestamp();
-    if(!app_autosleep_locked && cTime > app_autosleep_time) {
-        return true;
+    if(app_autosleep_locked || cTime <= app_autosleep_time) {
+        return false;
     }
-    return false;
+    // same times (music playing, end of the night light): shut down directly, as before
+    if(display_enabled && app_autosleep_timeScreenOn != app_autosleep_timeScreenOff) {
+        display_setScreen(false);
+        app_autosleep_screenSlept = true;
+        app_autosleep_time = cTime + app_autosleep_timeScreenOff;
+        return false;
+    }
+    return true;
+}
+
+bool autosleep_isScreenSlept(void) {
+    return app_autosleep_screenSlept && !display_enabled;
+}
+
+// A button was pressed while the screen slept: screen back on, the press does nothing else.
+void autosleep_wakeScreen(void) {
+    app_autosleep_screenSlept = false;
+    display_setScreen(true);
+    autosleep_keepAwake();
 }
 
 void autosleep_lock(void) {

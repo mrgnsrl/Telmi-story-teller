@@ -91,6 +91,7 @@ int main(int argc, char *argv[]) {
     bool batteryEmpty = false;
     // START + SELECT held together for 3 seconds: quick menu (Wi-Fi)
     bool startHeld = false, selectHeld = false, comboStarted = false, comboUsed = false;
+    int wakeKey = -1; // button that woke the screen up: its release is ignored
     long long comboSince = 0;
     bool isMenuPressed = false;
     bool menuPreventDefault = false;
@@ -198,6 +199,19 @@ int main(int argc, char *argv[]) {
 
         if (poll(fds, 1, 0) > 0) {
             if (!keyinput_isValid()) {
+                continue;
+            }
+            // screen asleep for inactivity: the first press only wakes it up
+            if (ev.value == PRESSED && autosleep_isScreenSlept() && ev.code != HW_BTN_POWER) {
+                autosleep_wakeScreen();
+                wakeKey = ev.code;
+                app_forceRefreshScreen();
+                continue;
+            }
+            if (wakeKey >= 0 && ev.code == wakeKey) {
+                if (ev.value == RELEASED) {
+                    wakeKey = -1;
+                }
                 continue;
             }
             if (remoteLocked && ev.code != HW_BTN_POWER) {

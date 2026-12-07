@@ -800,7 +800,7 @@ static void handleInfo(int fd) {
     }
     struct stat st;
     cJSON *obj = cJSON_CreateObject();
-    cJSON_AddNumberToObject(obj, "telmiRemote", 3);
+    cJSON_AddNumberToObject(obj, "telmiRemote", 4); /* 4: PUT /api/move */
     cJSON_AddStringToObject(obj, "id", consoleId);
     cJSON_AddBoolToObject(obj, "pairing", true);
     cJSON_AddStringToObject(obj, "nonce", nonceIssue());
@@ -1048,6 +1048,41 @@ static void handleDelete(int fd, Request *req) {
     }
     if (!removeRecursive(full)) {
         sendJsonError(fd, 500, "Internal Server Error", "cannot delete");
+        return;
+    }
+    markContentChanged();
+    sync();
+    sendOk(fd);
+}
+
+/*
+ * PUT /api/move?from=Stories/.<name>.partial&to=Stories/<name> : a story sent over Wi-Fi is uploaded under a hidden
+ * name, then put in place in one rename (the previous version removed just before). A transfer cut in the middle
+ * never leaves a broken story nor removes the story that was there.
+ */
+static void handleMove(int fd, Request *req) {
+    char from[PATH_MAX_LEN], to[PATH_MAX_LEN];
+    bool fromMusic = false, toMusic = false;
+    if (!queryGet(req->query, "from", from, sizeof(from)) || !queryGet(req->query, "to", to, sizeof(to)) ||
+        !isSafeRelPath(from, 2, &fromMusic) || !isSafeRelPath(to, 2, &toMusic) || fromMusic != toMusic ||
+        countSafeSegments(from) != 2 || countSafeSegments(to) != 2) {
+        sendJsonError(fd, 400, "Bad Request", "invalid path");
+        return;
+    }
+    char fullFrom[PATH_MAX_LEN], fullTo[PATH_MAX_LEN];
+    snprintf(fullFrom, sizeof(fullFrom), "%s/%s", SD_ROOT, from);
+    snprintf(fullTo, sizeof(fullTo), "%s/%s", SD_ROOT, to);
+    struct stat st;
+    if (lstat(fullFrom, &st) != 0) {
+        sendJsonError(fd, 404, "Not Found", "not found");
+        return;
+    }
+    if (lstat(fullTo, &st) == 0 && !removeRecursive(fullTo)) {
+        sendJsonError(fd, 500, "Internal Server Error", "cannot replace");
+        return;
+    }
+    if (rename(fullFrom, fullTo) != 0) {
+        sendJsonError(fd, 500, "Internal Server Error", "cannot move");
         return;
     }
     markContentChanged();
@@ -1573,6 +1608,8 @@ static void handleClient(int fd) {
         handlePutTime(fd, &req);
     } else if (strcmp(req.path, "/api/upload") == 0 && strcmp(req.method, "PUT") == 0) {
         handleUpload(fd, &req);
+    } else if (strcmp(req.path, "/api/move") == 0 && strcmp(req.method, "PUT") == 0) {
+        handleMove(fd, &req);
     } else if (strcmp(req.path, "/api/item") == 0 && strcmp(req.method, "DELETE") == 0) {
         handleDelete(fd, &req);
     } else if (strcmp(req.path, "/api/stats") == 0 && strcmp(req.method, "GET") == 0) {

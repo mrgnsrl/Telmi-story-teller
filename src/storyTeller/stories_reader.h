@@ -1349,6 +1349,12 @@ void stories_update(void) {
     }
 }
 
+// A story is a folder whose name fits the buffers (STR_DIRNAME) and does not start with "." (".Trashes", files of
+// macOS, a transfer from Telmi Sync not finished yet ".<name>.partial").
+bool stories_isStoryDir(struct dirent *dir) {
+    return dir->d_type == DT_DIR && dir->d_name[0] != '.' && strlen(dir->d_name) < STR_DIRNAME;
+}
+
 void stories_init(void) {
     if (storiesList != NULL) {
         library_buildView(storiesList, storiesCount);
@@ -1372,9 +1378,20 @@ void stories_init(void) {
     DIR *d;
     struct dirent *dir;
     d = opendir(STORIES_RESOURCES);
+    if (d == NULL) {
+        // no Stories folder on the SD card: created, and the list is empty (readdir(NULL) crashed)
+        mkdirs(STORIES_RESOURCES);
+        d = opendir(STORIES_RESOURCES);
+    }
+    if (d == NULL) {
+        storiesCount = 0;
+        storiesList = NULL;
+        storiesHasSaveList = NULL;
+        return stories_title();
+    }
 
     while ((dir = readdir(d)) != NULL) {
-        if (dir->d_type == DT_DIR && strcmp(dir->d_name, ".") != 0 && strcmp(dir->d_name, "..") != 0) {
+        if (stories_isStoryDir(dir)) {
             i++;
         }
     }
@@ -1390,8 +1407,8 @@ void stories_init(void) {
 
     rewinddir(d);
     i = 0;
-    while ((dir = readdir(d)) != NULL) {
-        if (dir->d_type == DT_DIR && strcmp(dir->d_name, ".") != 0 && strcmp(dir->d_name, "..") != 0) {
+    while ((dir = readdir(d)) != NULL && i < storiesCount) {
+        if (stories_isStoryDir(dir)) {
             storiesList[i] = (char *) malloc(STR_DIRNAME);
             strcpy(storiesList[i], dir->d_name);
             i++;
@@ -1406,15 +1423,17 @@ void stories_init(void) {
     }
 
     d = opendir(STORIES_SAVES);
-    while ((dir = readdir(d)) != NULL) {
-        if (dir->d_type == DT_REG) {
-            int sIndex = stories_getStoryIndex(dir->d_name);
-            if(sIndex != -1) {
-                storiesHasSaveList[sIndex] = true;
+    if (d != NULL) {
+        while ((dir = readdir(d)) != NULL) {
+            if (dir->d_type == DT_REG) {
+                int sIndex = stories_getStoryIndex(dir->d_name);
+                if(sIndex != -1) {
+                    storiesHasSaveList[sIndex] = true;
+                }
             }
         }
+        closedir(d);
     }
-    closedir(d);
 
     library_load(STORIES_RESOURCES, storiesList, storiesCount);
     library_buildView(storiesList, storiesCount);

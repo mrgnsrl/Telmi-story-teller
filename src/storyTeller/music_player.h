@@ -508,7 +508,29 @@ void musicplayer_save(void) {
 }
 
 bool musicplayer_isMp3File(const char *fileName) {
-    return strcmp((char *) fileName + strlen(fileName) - 4, ".mp3") == 0;
+    size_t length = strlen(fileName);
+    return length > 4 && strcmp((char *) fileName + length - 4, ".mp3") == 0;
+}
+
+// A track the player can show: "Artist_Album_Track_Title.mp3" (4 non-empty parts, read with strtok and
+// strchr further on: a name without them crashed the player), short enough for the STR_MAX buffers, and not a
+// hidden file (macOS writes "._Artist_Album_01_Title.mp3" next to each file copied on the SD card).
+bool musicplayer_isTrackFile(struct dirent *dir) {
+    const char *name = dir->d_name;
+    size_t length = strlen(name);
+    if (dir->d_type != DT_REG || name[0] == '.' || name[0] == '_' || length > 200 || !musicplayer_isMp3File(name)) {
+        return false;
+    }
+    if (strstr(name, "__") != NULL || name[length - 5] == '_') {
+        return false;
+    }
+    int underscores = 0;
+    for (size_t k = 0; k < length; k++) {
+        if (name[k] == '_') {
+            underscores++;
+        }
+    }
+    return underscores >= 3;
 }
 
 bool musicplayer_isNewAlbum(const char *fileName, char *lastAlbum) {
@@ -558,8 +580,12 @@ void musicplayer_init(void) {
     DIR *d;
     struct dirent *dir;
     d = opendir(MUSICPLAYER_RESOURCES);
+    if (d == NULL) {
+        // no Music folder on the SD card (readdir(NULL) crashed)
+        return musicplayer_load();
+    }
     while ((dir = readdir(d)) != NULL) {
-        if (dir->d_type == DT_REG && musicplayer_isMp3File(dir->d_name)) {
+        if (musicplayer_isTrackFile(dir)) {
             musicPlayerTracksCount++;
         }
     }
@@ -573,8 +599,8 @@ void musicplayer_init(void) {
     int i = 0;
 
     rewinddir(d);
-    while ((dir = readdir(d)) != NULL) {
-        if (dir->d_type == DT_REG && musicplayer_isMp3File(dir->d_name)) {
+    while ((dir = readdir(d)) != NULL && i < musicPlayerTracksCount) {
+        if (musicplayer_isTrackFile(dir)) {
             musicPlayerTracksList[i] = malloc(STR_MAX);
             strcpy(musicPlayerTracksList[i], dir->d_name);
             i++;

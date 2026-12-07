@@ -1520,6 +1520,8 @@ static void handleClient(int fd) {
 
     expectedBodySha[0] = '\0';
     if (strcmp(req.method, "GET") == 0 && strcmp(req.path, "/api/info") == 0) {
+        /* Telmi Sync asks every 30 s while it is open: the console keeps its Wi-Fi on as long as it is connected */
+        markRemoteActive();
         handleInfo(fd);
         return;
     }

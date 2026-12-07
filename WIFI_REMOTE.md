@@ -74,7 +74,7 @@ Messages parlés générés par Telmi Sync (Piper) et envoyés dans `Saves/.voic
 ## Wi-Fi à la demande
 
 `wifiMode` : 3 (par défaut) 3 minutes après l'allumage puis seulement à la demande (menu START + SELECT : 10 minutes,
-prolongées tant que Telmi Sync s'en sert), 0 toujours, 1 seulement en charge, 2 seulement entre `wifiHoursStart` et
+prolongées tant que Telmi Sync est ouvert et connecté : il interroge la console toutes les 30 s), 0 toujours, 1 seulement en charge, 2 seulement entre `wifiHoursStart` et
 `wifiHoursEnd`. Un changement
 doit durer 60 s, et le Wi-Fi n'est jamais coupé pendant un transfert (fichier `/tmp/.telmiRemoteActive`).
 

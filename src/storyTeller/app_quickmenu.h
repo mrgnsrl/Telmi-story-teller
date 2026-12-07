@@ -65,7 +65,12 @@ static void quickmenu_draw(void) {
     if (!available) {
         snprintf(wifi, sizeof(wifi), DEVICE_ID == MIYOO283 ? "Pas de Wi-Fi sur cette console" : "Wi-Fi non configuré");
     } else {
-        snprintf(wifi, sizeof(wifi), "Wi-Fi : %s", care_wifiIsOn() ? "activé" : "désactivé");
+        int left = care_wifiMinutesLeft();
+        if (care_wifiIsOn() && left > 0) {
+            snprintf(wifi, sizeof(wifi), "Wi-Fi : activé (%d min)", left);
+        } else {
+            snprintf(wifi, sizeof(wifi), "Wi-Fi : %s", care_wifiIsOn() ? "activé" : "désactivé");
+        }
     }
     const char *labels[QUICKMENU_COUNT] = {wifi, "Fermer"};
     for (int i = 0; i < QUICKMENU_COUNT; i++) {

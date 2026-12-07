@@ -534,7 +534,7 @@ static const ParamSpec PARAM_SPECS[] = {
     {"dailyLimitMinutes", P_INT, 0, 1440},
     {"dailyLimitMinutesWeekend", P_INT, -1, 1440},
     {"dailyLimitMinutesHoliday", P_INT, -1, 1440},
-    {"wifiMode", P_INT, 0, 2},
+    {"wifiMode", P_INT, 0, 3},
     {"wifiHoursStart", P_INT, 0, 1439},
     {"wifiHoursEnd", P_INT, 0, 1439},
     {"nightLightMinutes", P_INT, 5, 240},

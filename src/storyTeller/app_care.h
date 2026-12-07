@@ -56,6 +56,12 @@ static long int careWifiChangeWanted = 0;
 // Wi-Fi switched by hand (START + SELECT menu): kept until the automatic choice changes by itself
 static bool careWifiManual = false;
 static bool careWifiManualWanted = false;
+// wifiMode 3 (default): Wi-Fi for a few minutes after power-on, then only on demand (START + SELECT menu), and
+// kept while Telmi Sync is using it. Off the rest of the time: the battery lasts much longer.
+#define CARE_WIFI_BOOT_SECONDS 180
+#define CARE_WIFI_DEMAND_SECONDS 600
+static long int careWifiDemandUntil = 0;
+static bool careWifiBootDone = false;
 #define CARE_PAIR_CODE_PATH "/tmp/.telmiPairCode"
 #define CARE_PAIR_SECONDS 120
 static long int careStartTime = 0;
@@ -160,9 +166,37 @@ bool care_wifiIsOn(void) {
     return careWifiOn == 1;
 }
 
+static long int care_remoteLastActivity(void) {
+    struct stat st;
+    return stat(CARE_REMOTE_ACTIVE_PATH, &st) == 0 ? (long int) st.st_mtime : 0;
+}
+
 static bool care_wifiAutoWanted(void) {
+    if (parameters_getWifiMode() == 3) {
+        long int now = get_time();
+        if (!careWifiBootDone && now - careStartTime >= CARE_WIFI_BOOT_SECONDS) {
+            careWifiBootDone = true;
+        }
+        // Telmi Sync talked to the console lately: keep it reachable a while longer
+        if (time(NULL) - care_remoteLastActivity() < 120 && careWifiDemandUntil < now + CARE_WIFI_DEMAND_SECONDS) {
+            careWifiDemandUntil = now + CARE_WIFI_DEMAND_SECONDS;
+        }
+        return !careWifiBootDone || now < careWifiDemandUntil;
+    }
     int percentage = app_battery_getPercentage();
     return parameters_isWifiWanted(percentage > 100 || battery_isCharging());
+}
+
+// Minutes before the Wi-Fi goes off by itself (mode 3), -1 when it stays on.
+int care_wifiMinutesLeft(void) {
+    if (parameters_getWifiMode() != 3 || careWifiOn != 1) {
+        return -1;
+    }
+    long int now = get_time(), end = careWifiDemandUntil;
+    if (!careWifiBootDone && careStartTime + CARE_WIFI_BOOT_SECONDS > end) {
+        end = careStartTime + CARE_WIFI_BOOT_SECONDS;
+    }
+    return end <= now ? 1 : (int) ((end - now + 59) / 60) + 1;
 }
 
 // Wi-Fi switched on / off by hand: wins over the automatic mode until that one changes its mind.
@@ -170,8 +204,17 @@ void care_wifiSet(bool on) {
     if (!care_wifiAvailable()) {
         return;
     }
-    careWifiManual = true;
-    careWifiManualWanted = care_wifiAutoWanted();
+    if (parameters_getWifiMode() == 3) {
+        // on demand: on for 10 minutes (longer while Telmi Sync uses it), or off now
+        careWifiDemandUntil = on ? get_time() + CARE_WIFI_DEMAND_SECONDS : 0;
+        if (!on) {
+            careWifiBootDone = true;
+        }
+        careWifiManual = false;
+    } else {
+        careWifiManual = true;
+        careWifiManualWanted = care_wifiAutoWanted();
+    }
     careWifiChangeWanted = 0;
     careWifiOn = on;
     system(on ? "sh " CARE_WIFI_SCRIPTS "wifi_start.sh > /dev/null 2>&1 &" : "sh " CARE_WIFI_SCRIPTS "wifi_stop.sh > /dev/null 2>&1 &");

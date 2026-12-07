@@ -36,7 +36,8 @@ static bool app_parameters_remoteLock = false;
 static int app_parameters_lockHoursStart[3] = {0, -1, -1};
 static int app_parameters_lockHoursEnd[3] = {0, -1, -1};
 // Wi-Fi: 0 always on, 1 only while charging, 2 only during wifiHoursStart..wifiHoursEnd
-static int app_parameters_wifiMode = 0;
+// 0 always, 1 while charging, 2 during wifiHours, 3 a few minutes after power-on then on demand (default)
+static int app_parameters_wifiMode = 3;
 static int app_parameters_wifiHoursStart = 0;
 static int app_parameters_wifiHoursEnd = 0;
 // Night light: sounds and dim light, stopped after this many minutes
@@ -178,9 +179,15 @@ bool parameters_isWifiWanted(bool charging) {
             return charging;
         case 2:
             return parameters_isInDailyWindow(app_parameters_wifiHoursStart, app_parameters_wifiHoursEnd);
+        case 3:
+            return false; // power-on window and on demand: handled by app_care.h
         default:
             return true;
     }
+}
+
+int parameters_getWifiMode(void) {
+    return app_parameters_wifiMode;
 }
 
 int parameters_getNightLightMinutes(void) {
@@ -332,13 +339,13 @@ void parameters_init(void) {
             parameters_readDayValue(parameters, "lockHoursStart", d, app_parameters_lockHoursStart, 0, 1439);
             parameters_readDayValue(parameters, "lockHoursEnd", d, app_parameters_lockHoursEnd, 0, 1439);
         }
-        app_parameters_wifiMode = 0;
+        app_parameters_wifiMode = 3;
         app_parameters_wifiHoursStart = app_parameters_wifiHoursEnd = 0;
         json_getInt(parameters, "wifiMode", &app_parameters_wifiMode);
         json_getInt(parameters, "wifiHoursStart", &app_parameters_wifiHoursStart);
         json_getInt(parameters, "wifiHoursEnd", &app_parameters_wifiHoursEnd);
-        if (app_parameters_wifiMode < 0 || app_parameters_wifiMode > 2) {
-            app_parameters_wifiMode = 0;
+        if (app_parameters_wifiMode < 0 || app_parameters_wifiMode > 3) {
+            app_parameters_wifiMode = 3;
         }
         app_parameters_nightLightMinutes = 30;
         json_getInt(parameters, "nightLightMinutes", &app_parameters_nightLightMinutes);

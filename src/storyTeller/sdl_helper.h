@@ -93,6 +93,18 @@ void video_saveCacheSurface(uint64_t hash, const char *path, SDL_Surface *surfac
     surfaceCache[0].surface = surface;
 }
 
+// Pictures sent over Wi-Fi replace files with the same names (an updated pack): the cache, keyed by path, would keep
+// showing the previous pictures (episodes with the picture of another one) until the console restarts.
+void video_clearCacheSurfaces(void) {
+    for (int i = 0; i < SURFACE_CACHE_SIZE; i++) {
+        if (surfaceCache[i].surface != NULL) {
+            SDL_FreeSurface(surfaceCache[i].surface);
+        }
+        surfaceCache[i].surface = NULL;
+        surfaceCache[i].hash = 0;
+    }
+}
+
 SDL_Surface *video_loadAndCacheImage(char *imagePath) {
     uint64_t hash = string_hash(imagePath);
     SDL_Surface *image = video_findCacheSurface(hash, imagePath);

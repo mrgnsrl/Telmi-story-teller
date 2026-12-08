@@ -341,6 +341,7 @@ bool app_reloadContentIfIdle(void) {
         return false;
     }
     unlink(APP_CONTENT_CHANGED_FLAG);
+    video_clearCacheSurfaces();
     stories_invalidateList();
     musicplayer_invalidateList();
     return true;

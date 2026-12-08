@@ -95,7 +95,7 @@ static bool stories_isEmpty(void) {
 int stories_getStoryIndex(char* name) {
     int min = 0, max = storiesCount;
     while (true) {
-        int diff = max - min, j = diff / 2 + min, cmp = strcmp(name, storiesList[j]);
+        int diff = max - min, j = diff / 2 + min, cmp = string_compareNatural(name, storiesList[j]); // same order as sort()
         if (cmp == 0) {
             return j;
         } else if (diff <= 1) {
@@ -931,12 +931,15 @@ void stories_title_badges(int viewPos, int width, int x, int y) {
         video_screenAddImage(SYSTEM_RESOURCES, "storytellerFavorite.png", x + width - size - (width >= 640 ? 15 : 5), y + (width >= 640 ? 15 : 5), size);
     }
     if (libraryViewFolder[viewPos]) {
+        // a folder (the packs of one podcast): folder icon in the top left corner (never a "resume" icon there),
+        // with the number of packs written on it. The icon is square: it was drawn as a wide badge at the bottom,
+        // half outside the picture (a small yellow rectangle).
         char count[16];
         sprintf(count, "%i", library_folderSize(storiesCount, viewPos));
-        int bw = width >= 640 ? 120 : 64, bh = width >= 640 ? 44 : 26;
-        int bx = x + width - bw - (width >= 640 ? 15 : 5), by = y + (width >= 640 ? 480 : 128) - bh - (width >= 640 ? 15 : 5);
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFolder.png", bx, by, bw);
-        video_screenWriteFont(count, width >= 640 ? fontBold24 : fontBold18, colorPurple, bx + bw * 2 / 3, by + (width >= 640 ? 7 : 2), SDL_ALIGN_CENTER);
+        int fs = width >= 640 ? 84 : 44;
+        int fx = x + (width >= 640 ? 15 : 5), fy = y + (width >= 640 ? 15 : 5);
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFolder.png", fx, fy, fs);
+        video_screenWriteFont(count, width >= 640 ? fontBold24 : fontBold18, colorPurple, fx + fs / 2, fy + (width >= 640 ? 32 : 14), SDL_ALIGN_CENTER);
     }
 }
 

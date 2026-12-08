@@ -800,7 +800,7 @@ static void handleInfo(int fd) {
     }
     struct stat st;
     cJSON *obj = cJSON_CreateObject();
-    cJSON_AddNumberToObject(obj, "telmiRemote", 4); /* 4: PUT /api/move */
+    cJSON_AddNumberToObject(obj, "telmiRemote", 5); /* 4: PUT /api/move, 5: GET /api/files */
     cJSON_AddStringToObject(obj, "id", consoleId);
     cJSON_AddBoolToObject(obj, "pairing", true);
     cJSON_AddStringToObject(obj, "nonce", nonceIssue());
@@ -1053,6 +1053,73 @@ static void handleDelete(int fd, Request *req) {
     markContentChanged();
     sync();
     sendOk(fd);
+}
+
+/*
+ * GET /api/files?path=Stories/.<name>.partial : the files already received for a story being sent, with their size,
+ * so Telmi Sync resumes a transfer cut in the middle instead of sending everything again. Uploads are written as
+ * "<file>.part" and renamed once their SHA-256 is checked: a file listed here is complete.
+ */
+static void listFilesRecursive(cJSON *array, const char *base, const char *rel, int depth) {
+    if (depth > 3) {
+        return;
+    }
+    char dirPath[PATH_MAX_LEN];
+    if (rel[0] != '\0') {
+        snprintf(dirPath, sizeof(dirPath), "%s/%s", base, rel);
+    } else {
+        snprintf(dirPath, sizeof(dirPath), "%s", base);
+    }
+    DIR *dir = opendir(dirPath);
+    if (dir == NULL) {
+        return;
+    }
+    struct dirent *e;
+    while ((e = readdir(dir)) != NULL) {
+        if (e->d_name[0] == '.') {
+            continue;
+        }
+        char childRel[PATH_MAX_LEN], childFull[PATH_MAX_LEN];
+        if (rel[0] != '\0') {
+            snprintf(childRel, sizeof(childRel), "%s/%s", rel, e->d_name);
+        } else {
+            snprintf(childRel, sizeof(childRel), "%s", e->d_name);
+        }
+        snprintf(childFull, sizeof(childFull), "%s/%s", base, childRel);
+        struct stat st;
+        if (lstat(childFull, &st) != 0) {
+            continue;
+        }
+        if (S_ISDIR(st.st_mode)) {
+            listFilesRecursive(array, base, childRel, depth + 1);
+        } else if (S_ISREG(st.st_mode)) {
+            size_t len = strlen(e->d_name);
+            if (len > 5 && strcmp(e->d_name + len - 5, ".part") == 0) {
+                continue;
+            }
+            cJSON *item = cJSON_CreateObject();
+            cJSON_AddStringToObject(item, "path", childRel);
+            cJSON_AddNumberToObject(item, "size", (double) st.st_size);
+            cJSON_AddItemToArray(array, item);
+        }
+    }
+    closedir(dir);
+}
+
+static void handleFiles(int fd, Request *req) {
+    char rel[PATH_MAX_LEN];
+    bool music = false;
+    if (!queryGet(req->query, "path", rel, sizeof(rel)) || !isSafeRelPath(rel, 2, &music) || music ||
+        countSafeSegments(rel) != 2) {
+        sendJsonError(fd, 400, "Bad Request", "invalid path");
+        return;
+    }
+    char full[PATH_MAX_LEN];
+    snprintf(full, sizeof(full), "%s/%s", SD_ROOT, rel);
+    cJSON *array = cJSON_CreateArray();
+    listFilesRecursive(array, full, "", 0);
+    sendJson(fd, 200, "OK", array);
+    cJSON_Delete(array);
 }
 
 /*
@@ -1608,6 +1675,8 @@ static void handleClient(int fd) {
         handlePutTime(fd, &req);
     } else if (strcmp(req.path, "/api/upload") == 0 && strcmp(req.method, "PUT") == 0) {
         handleUpload(fd, &req);
+    } else if (strcmp(req.path, "/api/files") == 0 && strcmp(req.method, "GET") == 0) {
+        handleFiles(fd, &req);
     } else if (strcmp(req.path, "/api/move") == 0 && strcmp(req.method, "PUT") == 0) {
         handleMove(fd, &req);
     } else if (strcmp(req.path, "/api/item") == 0 && strcmp(req.method, "DELETE") == 0) {

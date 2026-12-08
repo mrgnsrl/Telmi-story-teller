@@ -158,6 +158,7 @@ Toutes les routes sauf `/api/info` et `/api/pair/*` exigent une signature (voir 
 | PUT | `/api/upload?path=Update/<chemin>` | fichier d'une mise à jour (tout type), mis en attente |
 | PUT | `/api/update/commit` | `{"files":[{"path","size"}]}` : vérifie et marque la mise à jour prête |
 | DELETE | `/api/item?path=Stories/<histoire>` | suppression d'une histoire ou d'un fichier musique |
+| GET | `/api/files?path=Stories/.<histoire>.partial` | fichiers déjà reçus d'une histoire en cours d'envoi, avec leur taille (reprise après coupure) — telmiRemote ≥ 5 |
 | PUT | `/api/move?from=Stories/.<histoire>.partial&to=Stories/<histoire>` | met en place une histoire envoyée sous un nom caché (remplace l'ancienne version d'un coup) — telmiRemote ≥ 4 |
 
 Limites connues : une histoire envoyée pendant que la console est allumée n'apparaît qu'au prochain démarrage ;

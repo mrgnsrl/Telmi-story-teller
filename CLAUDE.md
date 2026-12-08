@@ -45,7 +45,7 @@ Cœur du projet. Lecture d'histoires exportées depuis Telmi Sync.
 
 **Format `nodes.json` et structure de dossier** : voir **[TELMI_STORY.md](./TELMI_STORY.md)** pour la documentation complète du format (metadata.json, nodes.json, notes.json, audios/, images/).
 
-**Modes d'affichage** : `STORIES_DISPLAY_MODE_SINGLE` (0) ou `STORIES_DISPLAY_MODE_TILES` (1, grille 3x3)
+**Modes d'affichage** : `STORIES_DISPLAY_MODE_SINGLE` (0) ou `STORIES_DISPLAY_MODE_TILES` (1, carrousel : grande image au centre, voisines sur les côtés)
 
 **Features** :
 - Inventaire avec conditions (`stories_inventory_*`)
@@ -178,7 +178,7 @@ Lecteur MP3 avec mode "player" et mode "albums".
 | `screenOnInactivityTime` | 120s | Extinction écran (allumé) |
 | `screenOffInactivityTime` | 300s | Extinction écran (éteint) |
 | `musicInactivityTime` | 3600s | Inactivité musique |
-| `storyDisplayTiles` | false | Mode grille 3x3 |
+| `storyDisplayTiles` | false | Mode carrousel (remplace la grille 3x3) |
 | `storyDisableNightMode` | false | Désactiver mode nuit |
 | `storyDisableTimeline` | false | Désactiver timeline |
 | `musicDisableRepeatModes` | false | Désactiver modes repeat |

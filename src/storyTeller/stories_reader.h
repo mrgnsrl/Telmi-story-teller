@@ -590,6 +590,49 @@ bool stories_inventory_testNode(cJSON *node) {
     return true;
 }
 
+// What the player shows above the progress bar for the stage playing: the picture of the episode (a stage that
+// only plays audio, "ss0.3", takes the picture of its title stage "s0.3") and "Épisode 4 sur 12" in the packs built
+// by Telmi Sync. Computed once per stage.
+static char timelineStageKey[STR_MAX] = {'\0'};
+static char timelineImage[STR_MAX] = {'\0'};
+static int timelineEpisode = 0, timelineEpisodes = 0, timelineStoryIndex = -1;
+
+void stories_timelineInfo(void) {
+    if (timelineStoryIndex == storyIndex && strcmp(timelineStageKey, storyStageKey) == 0) {
+        return;
+    }
+    timelineStoryIndex = storyIndex;
+    snprintf(timelineStageKey, sizeof(timelineStageKey), "%s", storyStageKey);
+    timelineImage[0] = '\0';
+    timelineEpisode = 0;
+    timelineEpisodes = 0;
+    cJSON *stages = cJSON_GetObjectItem(storyJson, "stages");
+    if (stages == NULL || storyStageKey[0] == '\0') {
+        return;
+    }
+    cJSON *image = cJSON_GetObjectItem(cJSON_GetObjectItem(stages, storyStageKey), "image");
+    if (!cJSON_IsString(image) && storyStageKey[0] == 's' && storyStageKey[1] == 's') {
+        image = cJSON_GetObjectItem(cJSON_GetObjectItem(stages, storyStageKey + 1), "image");
+    }
+    if (cJSON_IsString(image)) {
+        snprintf(timelineImage, sizeof(timelineImage), "%s", image->valuestring);
+    }
+    // "ss<prefix>.<n>": episode n + 1 among the stages "ss<prefix>.*"
+    const char *dot = strrchr(storyStageKey, '.');
+    if (storyStageKey[0] == 's' && storyStageKey[1] == 's' && dot != NULL && dot[1] >= '0' && dot[1] <= '9') {
+        size_t prefixLength = (size_t) (dot - storyStageKey) + 1;
+        cJSON *stage;
+        cJSON_ArrayForEach(stage, stages) {
+            if (stage->string != NULL && strncmp(stage->string, storyStageKey, prefixLength) == 0 &&
+                stage->string[prefixLength] >= '0' && stage->string[prefixLength] <= '9' &&
+                strchr(stage->string + prefixLength, '.') == NULL) {
+                timelineEpisodes++;
+            }
+        }
+        timelineEpisode = atoi(dot + 1) + 1;
+    }
+}
+
 void stories_drawTimeline(bool forceDraw) {
     int storyPosition = audio_getPosition();
     if (!forceDraw && storyDrawTimelineTime == storyPosition) {
@@ -606,6 +649,22 @@ void stories_drawTimeline(bool forceDraw) {
         sprintf(strTotalStoryTime, "-:--");
     }
     video_screenBlack();
+    stories_timelineInfo();
+    if (timelineImage[0] != '\0') {
+        char imagesPath[STR_MAX];
+        snprintf(imagesPath, sizeof(imagesPath), "%s%s/images/", STORIES_RESOURCES, storiesList[storyIndex]);
+        video_screenAddImage(imagesPath, timelineImage, 240, 12, 160);
+    }
+    {
+        char title[STR_MAX];
+        video_fitText(library_title(storyIndex), fontBold20, 600, title, sizeof(title));
+        video_screenWriteFont(title, fontBold20, colorWhite, 320, 140, SDL_ALIGN_CENTER);
+        if (timelineEpisodes > 1 && timelineEpisode > 0 && timelineEpisode <= timelineEpisodes) {
+            char episode[64];
+            sprintf(episode, "Épisode %i sur %i", timelineEpisode, timelineEpisodes);
+            video_screenWriteFont(episode, fontRegular18, colorOrange, 320, 170, SDL_ALIGN_CENTER);
+        }
+    }
     if(storyDuration > 0) {
         video_drawRectangle(80, 217, (int) (((double) storyPosition / (double) storyDuration) * 479.0), 19, 255, 186, 0);
     }
@@ -921,26 +980,49 @@ void stories_load(void) {
 }
 
 // Favorite star and folder count drawn on a cover (x, y, width of the cover)
-void stories_title_badges(int viewPos, int width, int x, int y) {
+// Badges on the picture of a story (width: size it is drawn at, 640 / 384 / 200):
+//  - a podcast folder: "+" in the top left corner (opens the folder with A/B);
+//  - a pack inside a folder: its season / year in a pill at the bottom left ("S01", "2026 E");
+//  - a favorite: star in the top right corner.
+// top: first line free under a header (folder name), 0 without header.
+void stories_title_badges(int viewPos, int width, int x, int y, int top) {
     if (viewPos < 0 || viewPos >= libraryViewCount) {
         return;
     }
     int index = libraryView[viewPos];
-    int size = width >= 640 ? 56 : 32;
-    if (library_isFavorite(index) && !libraryViewFolder[viewPos]) {
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFavorite.png", x + width - size - (width >= 640 ? 15 : 5), y + (width >= 640 ? 15 : 5), size);
-    }
+    int big = width >= 640, medium = width >= 300 && !big;
+    int margin = big ? 15 : 6;
     if (libraryViewFolder[viewPos]) {
-        // a folder (the packs of one podcast): folder icon in the top left corner (never a "resume" icon there),
-        // with the number of packs written on it. The icon is square: it was drawn as a wide badge at the bottom,
-        // half outside the picture (a small yellow rectangle).
-        char count[16];
-        sprintf(count, "%i", library_folderSize(storiesCount, viewPos));
-        int fs = width >= 640 ? 84 : 44;
-        int fx = x + (width >= 640 ? 15 : 5), fy = y + (width >= 640 ? 15 : 5);
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFolder.png", fx, fy, fs);
-        video_screenWriteFont(count, width >= 640 ? fontBold24 : fontBold18, colorPurple, fx + fs / 2, fy + (width >= 640 ? 32 : 14), SDL_ALIGN_CENTER);
+        int fs = big ? 84 : (medium ? 64 : 40);
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFolderPlus.png", x + margin, y + margin + top, fs);
+        return;
     }
+    if (library_isFavorite(index)) {
+        int size = big ? 56 : (medium ? 44 : 28);
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerFavorite.png", x + width - size - margin, y + margin + top, size);
+    }
+    const char *label = library_label(index);
+    if (label[0] != '\0') {
+        TTF_Font *font = big ? fontBold24 : (medium ? fontBold20 : fontBold18);
+        int h = width * 3 / 4;
+        video_drawPill(label, font, x + margin, y + h - margin - video_pillHeight(font));
+    }
+}
+
+// Inside a podcast folder: its name at the top, and how to go back (Y or X).
+// Returns the height taken (0 outside a folder).
+int stories_title_folderHeader(void) {
+    if (!library_inFolder()) {
+        return 0;
+    }
+    int x = storiesNightModeEnabled ? 110 : 16;
+    char name[STR_MAX];
+    video_drawRectangle(0, 0, 640, 40, 37, 16, 58);
+    video_fitText(libraryViewSeries, fontBold20, 470 - x, name, sizeof(name));
+    video_screenWriteFont("<", fontBold20, colorOrange, x, 7, SDL_ALIGN_LEFT);
+    video_screenWriteFont(name, fontBold20, colorWhite, x + 20, 7, SDL_ALIGN_LEFT);
+    video_screenWriteFont("Y : retour", fontRegular16, colorWhite60, 626, 10, SDL_ALIGN_RIGHT);
+    return 40;
 }
 
 void stories_title_single(void) {
@@ -948,62 +1030,80 @@ void stories_title_single(void) {
     sprintf(story_path, "%s%s/", STORIES_RESOURCES, storiesList[storyIndex]);
     video_drawRectangle(0, 0, 640, 480, 0, 0, 0);
     video_screenAddImage(story_path, "title.png", 0, 0, 640);
+    int top = stories_title_folderHeader();
     if (!storiesNightModeEnabled && storiesHasSaveList[storyIndex] && !library_currentIsFolder()) {
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerResumeStory.png", 15, 15, 48);
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerResumeStory.png", 15, 15 + top, 48);
     }
-    stories_title_badges(libraryViewPos, 640, 0, 0);
+    stories_title_badges(libraryViewPos, 640, 0, 0, top);
     if (libraryViewCount > 1) {
         char position[32];
         sprintf(position, "%i / %i", libraryViewPos + 1, libraryViewCount);
         video_screenWriteFont(position, fontRegular18, colorWhite, 606, 450, SDL_ALIGN_RIGHT);
     }
-    video_applyToVideo();
-}
-
-void stories_title_tile(int base, int pos) {
-    int viewPos = base + pos;
-
-    if (viewPos >= libraryViewCount) {
-        return;
-    }
-    int sIndex = libraryView[viewPos];
-
-    int x = 33 + (pos % 3) * 201;
-    int y = 28 + (pos / 3) * 148;
-
-    if (libraryViewPos == viewPos) {
-        video_drawRectangle(x - 5, y - 5, 181, 138, 255, 186, 0);
-    }
-    char story_path[STR_MAX];
-    sprintf(story_path, "%s%s/", STORIES_RESOURCES, storiesList[sIndex]);
-    video_drawRectangle(x, y, 171, 128, 0, 0, 0);
-    video_screenAddImage(story_path, "title.png", x, y, 171);
-    if (!storiesNightModeEnabled && storiesHasSaveList[sIndex] && !libraryViewFolder[viewPos]) {
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerResumeStory.png", x + 5, y + 5, 48);
-    }
-    stories_title_badges(viewPos, 171, x, y);
-}
-
-void stories_title_tiles(void) {
-    int page = libraryViewPos / 9;
-    int baseIndex = page * 9;
-    char writePage[STR_MAX];
-    sprintf(writePage, "%i / %i", libraryViewPos + 1, libraryViewCount);
-
-    video_screenAddImage(SYSTEM_RESOURCES, "storiesTiles.png", 0, 0, 640);
-    stories_title_tile(baseIndex, 0);
-    stories_title_tile(baseIndex, 1);
-    stories_title_tile(baseIndex, 2);
-    stories_title_tile(baseIndex, 3);
-    stories_title_tile(baseIndex, 4);
-    stories_title_tile(baseIndex, 5);
-    stories_title_tile(baseIndex, 6);
-    stories_title_tile(baseIndex, 7);
-    stories_title_tile(baseIndex, 8);
     if (storiesNightModeEnabled) {
         stories_nightMode_screenDisplayCount();
     }
-    video_screenWriteFont(writePage, fontRegular16, colorWhite60, 606, 456, SDL_ALIGN_RIGHT);
+    video_applyToVideo();
+}
+
+// one picture of the carousel: viewPos (any value, wraps around), drawn width w at (x, y)
+void stories_title_carouselItem(int viewPos, int x, int y, int w, bool current) {
+    if (libraryViewCount <= 0) {
+        return;
+    }
+    viewPos = ((viewPos % libraryViewCount) + libraryViewCount) % libraryViewCount;
+    int sIndex = libraryView[viewPos], h = w * 3 / 4;
+    char story_path[STR_MAX];
+    sprintf(story_path, "%s%s/", STORIES_RESOURCES, storiesList[sIndex]);
+    if (current) {
+        video_drawRectangle(x - 6, y - 6, w + 12, h + 12, 255, 181, 0);
+    }
+    video_drawRectangle(x, y, w, h, 0, 0, 0);
+    video_screenAddImage(story_path, "title.png", x, y, w);
+    if (current && !storiesNightModeEnabled && storiesHasSaveList[sIndex] && !libraryViewFolder[viewPos]) {
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerResumeStory.png", x + 6, y + 6, 40);
+    }
+    stories_title_badges(viewPos, w, x, y, 0);
+}
+
+// Carousel: the story chosen big in the middle with its name, the previous and next ones on the sides
+// (left / right to move, up / down to jump 5 stories). Replaces the grid of 9 small pictures.
+void stories_title_tiles(void) {
+    video_drawRectangle(0, 0, 640, 480, 37, 16, 58);
+    int top = stories_title_folderHeader();
+    int w = 384, h = w * 3 / 4, x = (640 - w) / 2, y = top + 28;
+    if (libraryViewCount > 1) {
+        int sw = 200, sh = sw * 3 / 4, sy = y + (h - sh) / 2;
+        stories_title_carouselItem(libraryViewPos - 1, x - 12 - sw, sy, sw, false);
+        stories_title_carouselItem(libraryViewPos + 1, x + w + 12, sy, sw, false);
+    }
+    stories_title_carouselItem(libraryViewPos, x, y, w, true);
+
+    // name: the podcast for a folder, the pack otherwise ("Saison 2" rather than the whole title inside a folder)
+    int index = libraryView[libraryViewPos];
+    const char *name = libraryViewFolder[libraryViewPos] ? library_series(index) : library_title(index);
+    if (library_inFolder() && !libraryViewFolder[libraryViewPos]) {
+        const char *series = library_series(index);
+        size_t sl = strlen(series);
+        if (sl > 0 && strncmp(name, series, sl) == 0 && strncmp(name + sl, " - ", 3) == 0) {
+            name += sl + 3;
+        }
+    }
+    char text[STR_MAX];
+    video_fitText(name, fontBold24, 600, text, sizeof(text));
+    video_screenWriteFont(text, fontBold24, colorWhite, 320, y + h + 18, SDL_ALIGN_CENTER);
+    if (libraryViewFolder[libraryViewPos]) {
+        char count[64];
+        sprintf(count, "%i histoires", library_folderSize(storiesCount, libraryViewPos));
+        video_screenWriteFont(count, fontRegular18, colorWhite60, 320, y + h + 52, SDL_ALIGN_CENTER);
+    }
+
+    if (storiesNightModeEnabled) {
+        stories_nightMode_screenDisplayCount();
+    }
+    char position[32];
+    sprintf(position, "%i / %i", libraryViewPos + 1, libraryViewCount);
+    video_screenWriteFont(position, fontRegular16, colorWhite60, 626, 456, SDL_ALIGN_RIGHT);
     video_applyToVideo();
 }
 
@@ -1096,7 +1196,7 @@ void stories_up(void) {
         stories_showTimeline();
     } else {
         if (storyActionKey[0] == '\0' && storiesDiplayMode == STORIES_DISPLAY_MODE_TILES) {
-            stories_changeTitle(-3);
+            stories_changeTitle(-5); // carousel: 5 stories at once
         }
     }
 }
@@ -1110,7 +1210,7 @@ void stories_down(void) {
         stories_showTimeline();
     } else {
         if (storyActionKey[0] == '\0' && storiesDiplayMode == STORIES_DISPLAY_MODE_TILES) {
-            stories_changeTitle(3);
+            stories_changeTitle(5);
         }
     }
 }

@@ -159,9 +159,57 @@ void video_screenAddImage(const char *dir, char *name, int x, int y, int width) 
 void video_screenWriteFont(const char *text, TTF_Font *font, SDL_Color color, int x, int y, int align) {
     SDL_Surface *sdlText = TTF_RenderUTF8_Blended(font, text, color);
     if (sdlText != NULL) {
-        SDL_BlitSurface(sdlText, NULL, appSurface, &(SDL_Rect) {x - (sdlText->w / align), y});
+        // SDL_ALIGN_LEFT is 0: no division by it
+        int dx = align == SDL_ALIGN_LEFT ? 0 : sdlText->w / align;
+        SDL_BlitSurface(sdlText, NULL, appSurface, &(SDL_Rect) {x - dx, y});
         SDL_FreeSurface(sdlText);
     }
+}
+
+int video_textWidth(const char *text, TTF_Font *font) {
+    int w = 0, h = 0;
+    if (text == NULL || TTF_SizeUTF8(font, text, &w, &h) != 0) {
+        return 0;
+    }
+    return w;
+}
+
+// text shortened with "…" to fit maxWidth, cut between UTF-8 characters
+void video_fitText(const char *text, TTF_Font *font, int maxWidth, char *out, size_t outSize) {
+    snprintf(out, outSize, "%s", text != NULL ? text : "");
+    if (video_textWidth(out, font) <= maxWidth) {
+        return;
+    }
+    char candidate[STR_MAX * 2];
+    size_t len = strlen(out);
+    while (len > 0) {
+        len--;
+        while (len > 0 && ((unsigned char) out[len] & 0xC0) == 0x80) {
+            len--;
+        }
+        out[len] = '\0';
+        snprintf(candidate, sizeof(candidate), "%s\xE2\x80\xA6", out);
+        if (video_textWidth(candidate, font) <= maxWidth) {
+            snprintf(out, outSize, "%s", candidate);
+            return;
+        }
+    }
+}
+
+// short label in an orange pill with a purple border (season of a pack: "S01", "2026 E")
+void video_drawPill(const char *text, TTF_Font *font, int x, int y) {
+    if (text == NULL || text[0] == '\0') {
+        return;
+    }
+    int padX = 8, padY = 2, w = video_textWidth(text, font) + 2 * padX, h = TTF_FontHeight(font) + 2 * padY;
+    video_drawRectangle(x, y, w, h, 37, 16, 58);
+    video_drawRectangle(x + 2, y + 2, w - 4, h - 4, 255, 181, 0);
+    video_screenWriteFont(text, font, colorPurple, x + padX, y + padY, SDL_ALIGN_LEFT);
+}
+
+// height of the pill drawn by video_drawPill
+int video_pillHeight(TTF_Font *font) {
+    return TTF_FontHeight(font) + 4;
 }
 
 void video_showBattery(void) {

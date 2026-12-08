@@ -27,8 +27,12 @@
 #define LIBRARY_LAST_STORY_PATH "/mnt/SDCARD/Saves/.lastStory"
 #define LIBRARY_LISTENED_PATH "/mnt/SDCARD/Saves/.listened"
 #define LIBRARY_SERIES_MAX 96
+#define LIBRARY_LABEL_MAX 16
+#define LIBRARY_TITLE_MAX 128
 
 static char **librarySeries = NULL;   // per story, "" when it has no series
+static char **libraryLabels = NULL;   // per story, metadata.json "seasonLabel" ("S01", "2026 E"), "" when none
+static char **libraryTitles = NULL;   // per story, metadata.json "title"
 static bool *libraryFavorites = NULL; // per story
 static int *libraryView = NULL;       // story indexes shown
 static bool *libraryViewFolder = NULL;
@@ -38,14 +42,20 @@ static int libraryViewMode = LIBRARY_VIEW_ALL;
 static char libraryViewSeries[LIBRARY_SERIES_MAX] = {'\0'};
 static cJSON *libraryListened = NULL;
 
-static void library_free(void) {
-    if (librarySeries != NULL) {
-        for (int i = 0; librarySeries[i] != NULL; i++) {
-            free(librarySeries[i]);
+static void library_freeStrings(char ***strings) {
+    if (*strings != NULL) {
+        for (int i = 0; (*strings)[i] != NULL; i++) {
+            free((*strings)[i]);
         }
-        free(librarySeries);
-        librarySeries = NULL;
+        free(*strings);
+        *strings = NULL;
     }
+}
+
+static void library_free(void) {
+    library_freeStrings(&librarySeries);
+    library_freeStrings(&libraryLabels);
+    library_freeStrings(&libraryTitles);
     free(libraryFavorites);
     libraryFavorites = NULL;
     free(libraryView);
@@ -69,6 +79,8 @@ static int library_indexOf(char **list, int count, const char *name) {
 static void library_load(const char *storiesRoot, char **list, int count) {
     library_free();
     librarySeries = (char **) calloc((size_t) count + 1, sizeof(char *));
+    libraryLabels = (char **) calloc((size_t) count + 1, sizeof(char *));
+    libraryTitles = (char **) calloc((size_t) count + 1, sizeof(char *));
     libraryFavorites = (bool *) calloc((size_t) count + 1, sizeof(bool));
     libraryView = (int *) calloc((size_t) count + 1, sizeof(int));
     libraryViewFolder = (bool *) calloc((size_t) count + 1, sizeof(bool));
@@ -76,10 +88,20 @@ static void library_load(const char *storiesRoot, char **list, int count) {
         char path[STR_MAX * 2];
         snprintf(path, sizeof(path), "%s%s/metadata.json", storiesRoot, list[i]);
         librarySeries[i] = (char *) calloc(LIBRARY_SERIES_MAX, 1);
+        libraryLabels[i] = (char *) calloc(LIBRARY_LABEL_MAX, 1);
+        libraryTitles[i] = (char *) calloc(LIBRARY_TITLE_MAX, 1);
         cJSON *metadata = json_load(path);
         cJSON *series = cJSON_GetObjectItem(metadata, "series");
         if (cJSON_IsString(series)) {
             snprintf(librarySeries[i], LIBRARY_SERIES_MAX, "%s", series->valuestring);
+        }
+        cJSON *label = cJSON_GetObjectItem(metadata, "seasonLabel");
+        if (cJSON_IsString(label)) {
+            snprintf(libraryLabels[i], LIBRARY_LABEL_MAX, "%s", label->valuestring);
+        }
+        cJSON *title = cJSON_GetObjectItem(metadata, "title");
+        if (cJSON_IsString(title)) {
+            snprintf(libraryTitles[i], LIBRARY_TITLE_MAX, "%s", title->valuestring);
         }
         cJSON_Delete(metadata);
     }
@@ -181,6 +203,23 @@ static void library_showStory(char **list, int count, int index) {
             }
         }
     }
+}
+
+static const char *library_label(int index) {
+    return libraryLabels != NULL && index >= 0 && libraryLabels[index] != NULL ? libraryLabels[index] : "";
+}
+
+static const char *library_title(int index) {
+    return libraryTitles != NULL && index >= 0 && libraryTitles[index] != NULL ? libraryTitles[index] : "";
+}
+
+static const char *library_series(int index) {
+    return librarySeries != NULL && index >= 0 && librarySeries[index] != NULL ? librarySeries[index] : "";
+}
+
+// inside the folder of a podcast (its name in libraryViewSeries)
+static bool library_inFolder(void) {
+    return libraryViewMode == LIBRARY_VIEW_SERIES;
 }
 
 static bool library_currentIsFolder(void) {

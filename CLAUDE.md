@@ -183,6 +183,12 @@ Lecteur MP3 avec mode "player" et mode "albums".
 | `storyDisableTimeline` | false | Désactiver timeline |
 | `musicDisableRepeatModes` | false | Désactiver modes repeat |
 
+## Cartes du menu de démarrage
+
+Les images `src/storyTeller/res/menu*.png` sont générées par **`tools/menu-cards/`** (script Python, pas de compilation) :
+`python3 tools/menu-cards/make_menu_cards.py --preview /tmp/menu-preview`. Le dragon y est redessiné en vectoriel
+et posable ; voir `tools/menu-cards/README.md` pour les règles de style et l'ajout d'une carte.
+
 ## Polices et couleurs
 
 | Nom | Police | Taille |

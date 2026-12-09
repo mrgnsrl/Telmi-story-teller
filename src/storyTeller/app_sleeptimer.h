@@ -32,6 +32,16 @@ void sleeptimer_reset(void) {
     }
 }
 
+// Seconds of playback left before the fade-out, or -1 when no sleep timer is set (status bar).
+int sleeptimer_secondsLeft(void) {
+    int minutes = parameters_getSleepTimerMinutes();
+    if (minutes <= 0) {
+        return -1;
+    }
+    double left = (double) minutes * 60.0 - app_sleeptimer_played;
+    return left > 0 ? (int) left : 0;
+}
+
 // Call once per main loop iteration. Returns true when the fade-out is over.
 bool sleeptimer_update(void) {
     double now = sleeptimer_now();

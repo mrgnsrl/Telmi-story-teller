@@ -70,6 +70,7 @@
 #define VOICE_DIR SD_ROOT "/Saves/.voice"
 /* touched at each authenticated request: storyTeller never cuts the Wi-Fi during a transfer */
 #define REMOTE_ACTIVE_PATH "/tmp/.telmiRemoteActive"
+#define RECEIVING_PATH "/tmp/.telmiRemoteReceiving" /* storyTeller shows a "receiving" icon */
 /* pairing: the code is shown on the console screen by storyTeller while this file exists */
 #define PAIR_CODE_PATH "/tmp/.telmiPairCode"
 #define PAIR_KEYS_PATH SD_ROOT "/Saves/.remoteKeys"
@@ -1542,6 +1543,13 @@ static bool signatureValid(Request *req) {
     return constantTimeEquals(expected, req->signature);
 }
 
+static void markReceiving(void) {
+    FILE *fp = fopen(RECEIVING_PATH, "w");
+    if (fp != NULL) {
+        fclose(fp);
+    }
+}
+
 static void markRemoteActive(void) {
     FILE *fp = fopen(REMOTE_ACTIVE_PATH, "w");
     if (fp != NULL) {
@@ -1674,7 +1682,9 @@ static void handleClient(int fd) {
     } else if (strcmp(req.path, "/api/time") == 0 && strcmp(req.method, "PUT") == 0) {
         handlePutTime(fd, &req);
     } else if (strcmp(req.path, "/api/upload") == 0 && strcmp(req.method, "PUT") == 0) {
+        markReceiving();
         handleUpload(fd, &req);
+        markReceiving();
     } else if (strcmp(req.path, "/api/files") == 0 && strcmp(req.method, "GET") == 0) {
         handleFiles(fd, &req);
     } else if (strcmp(req.path, "/api/move") == 0 && strcmp(req.method, "PUT") == 0) {

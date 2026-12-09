@@ -6,7 +6,9 @@
 #include <net/if.h>
 #include <stdint.h>
 #include <sys/socket.h>
+#include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "SDL2/SDL.h"
 #include "SDL2/SDL_image.h"
@@ -218,35 +220,42 @@ int video_pillHeight(TTF_Font *font) {
     return TTF_FontHeight(font) + 4;
 }
 
-void video_showBattery(void) {
-    int batteryPercentage = app_battery_getPercentage();
-    SDL_Color colorBattery;
-    if (batteryPercentage < 6) {
-        colorBattery = colorRed;
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerBatteryEmpty.png", 531, 2, 76);
-    } else if (batteryPercentage < 20) {
-        colorBattery = colorOrange;
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerBatteryLow.png", 531, 2, 76);
-    } else if (batteryPercentage < 60) {
-        colorBattery = colorWhite60;
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerBatteryMedium.png", 531, 2, 76);
-    } else {
-        colorBattery = colorWhite60;
-        video_screenAddImage(SYSTEM_RESOURCES, "storytellerBatteryFull.png", 531, 2, 76);
-    }
+// ---- Status bar, left of the battery. Drawn on `screen` after the app's picture, so it is always fresh.
+// Items by usefulness; when they don't all fit, the least useful ones are left out:
+//   charging > receiving from Telmi Sync > sleep timer > time left today > volume (or headphones)
+//   > console's name (shortened first) > Wi-Fi > clock
+// Shown from right to left: charging, volume, Wi-Fi, receiving, sleep timer, time left, name, clock.
 
-    char strBatteryPercent[6];
-    sprintf(strBatteryPercent, "%i%%", batteryPercentage);
-    video_screenWriteFont(strBatteryPercent, fontRegular16, colorBattery, 555, 2, SDL_ALIGN_CENTER);
-}
-
-// ---- Status bar, left of the battery: console's name, Wi-Fi, volume, charging.
-
-#define STATUS_CHARGING_FLAG "/tmp/.charging" // written by batmon
+#define STATUS_CHARGING_FLAG "/tmp/.charging"          // written by batmon
+#define STATUS_RECEIVING_FLAG "/tmp/.telmiRemoteReceiving" // touched by telmiRemote for each file received
+#define STATUS_RECEIVING_SECONDS 60
 #define STATUS_WIFI_NONE (-1)                 // no Wi-Fi on this console, or no network set up
 #define STATUS_WIFI_OFF 0
 #define STATUS_WIFI_SEARCH 1                  // switched on, not connected yet
 #define STATUS_WIFI_ON 2                      // connected (has an address)
+#define STATUS_RIGHT 529                      // the battery and its percentage start at 531
+#define STATUS_LEFT 330                       // room left of it for the podcast folder title
+
+// Set by the main program (the modules come after this file): -1 = nothing to show.
+static int (*video_statusSleepSeconds)(void) = NULL;  // sleep timer
+static int (*video_statusLimitSeconds)(void) = NULL;  // listening time left today
+static bool (*video_statusHeadphones)(void) = NULL;   // headphones plugged in
+
+typedef struct {
+    int battery;
+    bool charging;
+    bool receiving;
+    int sleepMinutes;
+    int limitMinutes;
+    int volume;      // 0 = muted, 1 to 3 waves
+    bool headphones;
+    int wifi;
+    char name[CONSOLE_NAME_MAX + 8];
+    char clock[8];
+} VideoStatus;
+
+static VideoStatus video_statusShown;
+static bool video_statusShownValid = false;
 
 // Name given in Telmi Sync, read again every 10 s so a rename over Wi-Fi shows up without a restart.
 static const char *video_getConsoleName(void) {
@@ -308,33 +317,194 @@ static int video_volumeLevel(void) {
     return level < 1 ? 1 : (level > 3 ? 3 : level);
 }
 
+static int video_secondsToMinutes(int seconds) {
+    return seconds < 0 ? -1 : (seconds + 59) / 60;
+}
+
+static void video_statusRead(VideoStatus *st) {
+    memset(st, 0, sizeof(*st));
+    struct stat fs;
+    st->battery = app_battery_getPercentage();
+    st->charging = stat(STATUS_CHARGING_FLAG, &fs) == 0;
+    st->receiving = stat(STATUS_RECEIVING_FLAG, &fs) == 0 && time(NULL) - fs.st_mtime < STATUS_RECEIVING_SECONDS && time(NULL) >= fs.st_mtime;
+    st->sleepMinutes = video_secondsToMinutes(video_statusSleepSeconds != NULL ? video_statusSleepSeconds() : -1);
+    st->limitMinutes = video_secondsToMinutes(video_statusLimitSeconds != NULL ? video_statusLimitSeconds() : -1);
+    st->volume = video_volumeLevel();
+    st->headphones = video_statusHeadphones != NULL && video_statusHeadphones();
+    st->wifi = video_wifiState();
+    snprintf(st->name, sizeof(st->name), "%s", video_getConsoleName());
+    if (parameters_clockTrusted()) {
+        time_t now = time(NULL);
+        struct tm local;
+        localtime_r(&now, &local);
+        strftime(st->clock, sizeof(st->clock), "%H:%M", &local);
+    }
+}
+
+// True when the status shown is out of date (a minute passed, Wi-Fi connected...): the main loop redraws then.
+bool video_statusChanged(void) {
+    if (!video_statusShownValid) {
+        return false;
+    }
+    VideoStatus now;
+    video_statusRead(&now);
+    return memcmp(&now, &video_statusShown, sizeof(now)) != 0;
+}
+
+static void video_statusImage(const char *name, int x) {
+    char path[STR_MAX];
+    snprintf(path, sizeof(path), "%s%s", SYSTEM_RESOURCES, name);
+    SDL_Surface *image = video_loadAndCacheImage(path);
+    if (image != NULL) {
+        SDL_BlitSurface(image, NULL, screen, &(SDL_Rect) {x, 2});
+    }
+}
+
+static void video_statusText(const char *text, SDL_Color color, int x, int y) {
+    SDL_Surface *surface = TTF_RenderUTF8_Blended(fontRegular16, text, color);
+    if (surface != NULL) {
+        SDL_BlitSurface(surface, NULL, screen, &(SDL_Rect) {x, y});
+        SDL_FreeSurface(surface);
+    }
+}
+
+static void video_formatMinutes(int minutes, char *out, size_t size) {
+    if (minutes >= 60) {
+        snprintf(out, size, "%dh%02d", minutes / 60, minutes % 60);
+    } else {
+        snprintf(out, size, "%d min", minutes);
+    }
+}
+
+#define STATUS_ITEM_CHARGING 0
+#define STATUS_ITEM_RECEIVING 1
+#define STATUS_ITEM_SLEEP 2
+#define STATUS_ITEM_LIMIT 3
+#define STATUS_ITEM_VOLUME 4
+#define STATUS_ITEM_NAME 5
+#define STATUS_ITEM_WIFI 6
+#define STATUS_ITEM_CLOCK 7
+#define STATUS_ITEMS 8
+
 void video_showStatus(void) {
-    int x = 529; // the battery and its percentage start at 531
-    struct stat st;
-    if (stat(STATUS_CHARGING_FLAG, &st) == 0) {
+    VideoStatus st;
+    video_statusRead(&st);
+    video_statusShown = st;
+    video_statusShownValid = true;
+
+    // battery, as before
+    const char *battery = "storytellerBatteryFull.png";
+    SDL_Color colorBattery = colorWhite60;
+    if (st.battery < 6) {
+        battery = "storytellerBatteryEmpty.png";
+        colorBattery = colorRed;
+    } else if (st.battery < 20) {
+        battery = "storytellerBatteryLow.png";
+        colorBattery = colorOrange;
+    } else if (st.battery < 60) {
+        battery = "storytellerBatteryMedium.png";
+    }
+    video_statusImage(battery, 531);
+    char percent[8];
+    snprintf(percent, sizeof(percent), "%i%%", st.battery);
+    video_statusText(percent, colorBattery, 555 - video_textWidth(percent, fontRegular16) / 2, 2);
+
+    // what each item needs (0 = nothing to show), by priority
+    char sleepText[16] = "", limitText[16] = "";
+    if (st.sleepMinutes > 0) {
+        video_formatMinutes(st.sleepMinutes, sleepText, sizeof(sleepText));
+    }
+    if (st.limitMinutes > 0) {
+        video_formatMinutes(st.limitMinutes, limitText, sizeof(limitText));
+    }
+    int nameFull = video_textWidth(st.name, fontRegular16);
+    int need[STATUS_ITEMS] = {0};
+    need[STATUS_ITEM_CHARGING] = st.charging ? 13 + 4 : 0;
+    need[STATUS_ITEM_RECEIVING] = st.receiving ? 22 + 8 : 0;
+    need[STATUS_ITEM_SLEEP] = sleepText[0] ? 18 + 3 + video_textWidth(sleepText, fontRegular16) + 10 : 0;
+    need[STATUS_ITEM_LIMIT] = limitText[0] ? 16 + 3 + video_textWidth(limitText, fontRegular16) + 10 : 0;
+    need[STATUS_ITEM_VOLUME] = 22 + 8;
+    need[STATUS_ITEM_NAME] = nameFull > 0 ? 14 + 4 + (nameFull < 40 ? nameFull : 40) + 10 : 0;
+    need[STATUS_ITEM_WIFI] = st.wifi != STATUS_WIFI_NONE ? 22 + 10 : 0;
+    need[STATUS_ITEM_CLOCK] = st.clock[0] ? video_textWidth(st.clock, fontRegular16) + 12 : 0;
+
+    bool shown[STATUS_ITEMS] = {false};
+    int room = STATUS_RIGHT - STATUS_LEFT;
+    for (int i = 0; i < STATUS_ITEMS; i++) {
+        if (need[i] > 0 && need[i] <= room) {
+            shown[i] = true;
+            room -= need[i];
+        }
+    }
+    // the name takes what is left, up to its full width
+    int nameWidth = 0;
+    char name[64] = "";
+    if (shown[STATUS_ITEM_NAME]) {
+        nameWidth = nameFull < 40 ? nameFull : 40;
+        int extra = room < 0 ? 0 : room;
+        nameWidth += extra;
+        if (nameWidth > 100) {
+            nameWidth = 100;
+        }
+        if (nameWidth > nameFull) {
+            nameWidth = nameFull;
+        }
+        video_fitText(st.name, fontRegular16, nameWidth, name, sizeof(name));
+        nameWidth = video_textWidth(name, fontRegular16);
+    }
+
+    // draw from right to left
+    int x = STATUS_RIGHT;
+    if (shown[STATUS_ITEM_CHARGING]) {
         x -= 13;
-        video_screenAddImage(SYSTEM_RESOURCES, "statusCharging.png", x, 2, 13);
+        video_statusImage("statusCharging.png", x);
         x -= 4;
     }
-    char icon[32];
-    snprintf(icon, sizeof(icon), "statusVolume%d.png", video_volumeLevel());
-    x -= 22;
-    video_screenAddImage(SYSTEM_RESOURCES, icon, x, 2, 22);
-    x -= 8;
-    int wifi = video_wifiState();
-    if (wifi != STATUS_WIFI_NONE) {
+    if (shown[STATUS_ITEM_VOLUME]) {
+        char icon[32];
+        if (st.headphones) {
+            snprintf(icon, sizeof(icon), "statusHeadphones%d.png", st.volume > 0 ? 1 : 0);
+        } else {
+            snprintf(icon, sizeof(icon), "statusVolume%d.png", st.volume);
+        }
         x -= 22;
-        video_screenAddImage(SYSTEM_RESOURCES, wifi == STATUS_WIFI_ON ? "statusWifiOn.png" : (wifi == STATUS_WIFI_SEARCH ? "statusWifiSearch.png" : "statusWifiOff.png"), x, 2, 22);
+        video_statusImage(icon, x);
+        x -= 8;
+    }
+    if (shown[STATUS_ITEM_WIFI]) {
+        x -= 22;
+        video_statusImage(st.wifi == STATUS_WIFI_ON ? "statusWifiOn.png" : (st.wifi == STATUS_WIFI_SEARCH ? "statusWifiSearch.png" : "statusWifiOff.png"), x);
         x -= 10;
     }
-    char name[64];
-    video_fitText(video_getConsoleName(), fontRegular16, 100, name, sizeof(name));
-    int w = video_textWidth(name, fontRegular16);
-    if (w > 0) {
-        x -= w;
-        video_screenWriteFont(name, fontRegular16, colorWhite60, x, 2, SDL_ALIGN_LEFT);
-        x -= 18;
-        video_screenAddImage(SYSTEM_RESOURCES, "statusConsole.png", x, 2, 14);
+    if (shown[STATUS_ITEM_RECEIVING]) {
+        x -= 22;
+        video_statusImage("statusReceiving.png", x);
+        x -= 8;
+    }
+    if (shown[STATUS_ITEM_SLEEP]) {
+        x -= video_textWidth(sleepText, fontRegular16);
+        video_statusText(sleepText, colorWhite60, x, 2);
+        x -= 3 + 18;
+        video_statusImage("statusSleep.png", x);
+        x -= 10;
+    }
+    if (shown[STATUS_ITEM_LIMIT]) {
+        x -= video_textWidth(limitText, fontRegular16);
+        video_statusText(limitText, st.limitMinutes <= 5 ? colorOrange : colorWhite60, x, 2);
+        x -= 3 + 16;
+        video_statusImage("statusLimit.png", x);
+        x -= 10;
+    }
+    if (shown[STATUS_ITEM_NAME] && nameWidth > 0) {
+        x -= nameWidth;
+        video_statusText(name, colorWhite60, x, 2);
+        x -= 4 + 14;
+        video_statusImage("statusConsole.png", x);
+        x -= 10;
+    }
+    if (shown[STATUS_ITEM_CLOCK]) {
+        x -= video_textWidth(st.clock, fontRegular16);
+        video_statusText(st.clock, colorWhite, x, 2);
     }
 }
 
@@ -483,10 +653,9 @@ void video_showRemoteLock(void) {
 static void (*video_overlayHook)(void) = NULL;
 
 void video_applyToVideo(void) {
-    video_showBattery();
-    video_showStatus();
     // video_showRam();
     SDL_BlitSurface(appSurface, NULL, screen, NULL);
+    video_showStatus(); // battery and status, on top of the app's picture
     video_showAppLock();
     video_showBar();
     video_showRemoteLock();

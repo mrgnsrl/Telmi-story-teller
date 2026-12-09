@@ -81,5 +81,9 @@ python3 tools/menu-cards/make_status_icons.py
 ```
 
 Génère les petites icônes affichées à gauche de la batterie (`src/storyTeller/res/status*.png`, 20 px de haut) :
-nom de la console (`statusConsole`), Wi-Fi connecté / en recherche / coupé, volume 0 à 3, charge (éclair orange).
+nom de la console (`statusConsole`), Wi-Fi connecté / en recherche / coupé, volume 0 à 3, casque, charge (éclair orange),
+réception depuis Telmi Sync (flèche orange), minuteur de sommeil (lune), temps restant aujourd'hui (sablier).
+
+Ordre de priorité quand tout ne tient pas (`video_showStatus` dans `sdl_helper.h`) : charge > réception > minuteur >
+temps restant > volume/casque > nom (raccourci d'abord) > Wi-Fi > heure.
 Même style que l'icône de batterie : gris clair (189, 186, 193), traits de 2 px.

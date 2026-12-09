@@ -75,6 +75,9 @@ int main(int argc, char *argv[]) {
     stats_init();
     care_init();
     headphone_init();
+    video_statusSleepSeconds = sleeptimer_secondsLeft;
+    video_statusLimitSeconds = stats_dailyLimitRemaining;
+    video_statusHeadphones = headphone_isPlugged;
     settings_setVolume(parameters_getAudioVolumeStartup(), true);
     settings_setBrightness(parameters_getScreenBrightnessStartup(), true, false);
 
@@ -189,6 +192,14 @@ int main(int argc, char *argv[]) {
                 audio_pause();
             }
             forceRefreshScreen = true;
+        }
+        // status bar out of date (a minute passed, Wi-Fi connected, files arriving...): redraw it
+        static time_t statusCheckedAt = 0;
+        if (time(NULL) != statusCheckedAt) {
+            statusCheckedAt = time(NULL);
+            if (display_enabled && !video_remoteLocked && video_statusChanged()) {
+                video_applyToVideo();
+            }
         }
         if (!remoteLocked) {
             app_update();

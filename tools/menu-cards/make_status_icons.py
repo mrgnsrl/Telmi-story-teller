@@ -51,6 +51,42 @@ def console():
         d.rectangle([u(4),u(12.5),u(6),u(14.5)],fill=GREY); d.ellipse([u(8.2),u(12.3),u(10.2),u(14.3)],fill=GREY)
     return icon(14,20,draw)
 
+def receiving():
+    """Arrow coming down into a tray: files arriving from Telmi Sync."""
+    def draw(d, u):
+        d.line([u(11),u(1.5),u(11),u(11)],fill=ORANGE,width=int(u(2.4)))
+        d.polygon([(u(6.5),u(8)),(u(15.5),u(8)),(u(11),u(13.5))],fill=ORANGE)
+        d.line([(u(3),u(12)),(u(3),u(17.5)),(u(19),u(17.5)),(u(19),u(12))],fill=GREY,width=int(u(2.2)),joint='curve')
+    return icon(22,20,draw)
+
+def sleep():
+    """Crescent moon with a small z: sleep timer."""
+    def draw(d, u):
+        d.ellipse([u(1),u(4),u(15),u(18)],fill=GREY)
+        d.ellipse([u(5),u(1.5),u(18),u(14.5)],fill=(0,0,0,0))
+        d.line([(u(12.5),u(2)),(u(17),u(2)),(u(12.5),u(7)),(u(17),u(7))],fill=GREY,width=int(u(1.6)))
+    return icon(18,20,draw)
+
+def limit():
+    """Hourglass: listening time left today."""
+    def draw(d, u):
+        d.line([u(2),u(2),u(14),u(2)],fill=GREY,width=int(u(2.2)))
+        d.line([u(2),u(18),u(14),u(18)],fill=GREY,width=int(u(2.2)))
+        d.line([(u(3.5),u(2.5)),(u(8),u(10)),(u(3.5),u(17.5))],fill=GREY,width=int(u(2)))
+        d.line([(u(12.5),u(2.5)),(u(8),u(10)),(u(12.5),u(17.5))],fill=GREY,width=int(u(2)))
+        d.polygon([(u(5.5),u(16.5)),(u(10.5),u(16.5)),(u(8),u(13))],fill=GREY)
+    return icon(16,20,draw)
+
+def headphones(on):
+    def draw(d, u):
+        col = GREY if on else DIM
+        d.arc([u(3),u(2),u(19),u(18)],180,360,fill=col,width=int(u(2.2)))
+        d.rounded_rectangle([u(2),u(10),u(7),u(18)],radius=u(1.5),fill=col)
+        d.rounded_rectangle([u(15),u(10),u(20),u(18)],radius=u(1.5),fill=col)
+        if not on:
+            d.line([u(3),u(3),u(19),u(19)],fill=GREY,width=int(u(2.2)))
+    return icon(22,20,draw)
+
 def main():
     out={
         'statusWifiOn.png': wifi(GREY, GREY),
@@ -60,6 +96,11 @@ def main():
         'statusVolume2.png': volume(2), 'statusVolume3.png': volume(3),
         'statusCharging.png': charging(),
         'statusConsole.png': console(),
+        'statusReceiving.png': receiving(),
+        'statusSleep.png': sleep(),
+        'statusLimit.png': limit(),
+        'statusHeadphones0.png': headphones(False),
+        'statusHeadphones1.png': headphones(True),
     }
     for name, im in out.items():
         im.save(os.path.join(RES,name)); print('written', name)

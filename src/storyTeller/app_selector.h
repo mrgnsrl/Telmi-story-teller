@@ -177,12 +177,7 @@ void app_refreshScreen(void) {
         }
     }
 
-    int left = stats_dailyLimitRemaining();
-    if (left > 0) {
-        char limit[64];
-        sprintf(limit, "Encore %i min aujourd'hui", (left + 59) / 60);
-        video_screenWriteFont(limit, fontRegular16, colorWhite60, 16, 10, SDL_ALIGN_LEFT);
-    }
+    // the time left today is in the status bar (hourglass), next to the battery
 
     video_applyToVideo();
     display_setScreen(true);

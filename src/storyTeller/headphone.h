@@ -106,6 +106,11 @@ void headphone_init(void) {
     writeLog("headphone", msg);
 }
 
+// Headphones plugged in (only where the jack can be read, see above).
+bool headphone_isPlugged(void) {
+    return headphone_available && headphone_last_state == 1;
+}
+
 void headphone_check(void) {
     if (!headphone_available) return;
 

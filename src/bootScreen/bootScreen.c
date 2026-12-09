@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "system/display.h"
+#include "utils/console_name.h"
 #include "utils/file.h"
 #include "utils/flags.h"
 #include "utils/log.h"
@@ -24,62 +25,6 @@ SDL_Surface *loadImage(const char *name)
 TTF_Font *loadFont(int size)
 {
     return TTF_OpenFont(FALLBACK_FONT, size);
-}
-
-#define CONSOLE_NAME_PATH "/mnt/SDCARD/Saves/.remoteName"
-#define CONSOLE_NAME_MAX 32
-
-// Name given to the console in Telmi Sync (same file as telmiRemote), "Telmi" when none was set.
-static void readConsoleName(char *out, size_t size)
-{
-    snprintf(out, size, "Telmi");
-    FILE *fp = fopen(CONSOLE_NAME_PATH, "r");
-    if (fp == NULL)
-        return;
-    char line[CONSOLE_NAME_MAX + 8];
-    if (fgets(line, sizeof(line), fp)) {
-        line[strcspn(line, "\r\n")] = '\0';
-        if (line[0] != '\0')
-            snprintf(out, size, "%s", line);
-    }
-    fclose(fp);
-}
-
-// Rectangle with rounded corners, drawn line by line.
-static void fillRoundRect(SDL_Surface *surface, SDL_Rect r, int radius, Uint32 color)
-{
-    if (radius * 2 > r.h)
-        radius = r.h / 2;
-    for (int row = 0; row < r.h; row++) {
-        int dy = 0;
-        if (row < radius)
-            dy = radius - row;
-        else if (row >= r.h - radius)
-            dy = row - (r.h - radius - 1);
-        int inset = 0;
-        while (dy > 0 && inset < radius && (radius - inset) * (radius - inset) + dy * dy > radius * radius)
-            inset++;
-        SDL_FillRect(surface, &(SDL_Rect){r.x + inset, r.y + row, r.w - 2 * inset, 1}, color);
-    }
-}
-
-// The console's name in a pill: a small console pictogram, then the name in orange.
-static void drawConsoleName(SDL_Surface *screen, TTF_Font *font, bool right)
-{
-    char name[CONSOLE_NAME_MAX + 8];
-    readConsoleName(name, sizeof(name));
-    if (font == NULL)
-        return;
-    SDL_Surface *text = TTF_RenderUTF8_Blended(font, name, (SDL_Color){255, 181, 0});
-    if (text == NULL)
-        return;
-    int h = 34, w = text->w + 56;
-    int x = right ? 640 - 16 - w : 16, y = 14;
-    fillRoundRect(screen, (SDL_Rect){x, y, w, h}, 17, SDL_MapRGB(screen->format, 20, 8, 34));
-    fillRoundRect(screen, (SDL_Rect){x + 12, y + 7, 18, 20}, 4, SDL_MapRGB(screen->format, 208, 192, 238));
-    SDL_FillRect(screen, &(SDL_Rect){x + 15, y + 10, 12, 8}, SDL_MapRGB(screen->format, 37, 16, 58));
-    SDL_BlitSurface(text, NULL, screen, &(SDL_Rect){x + 40, y + (h - text->h) / 2});
-    SDL_FreeSurface(text);
 }
 
 int main(int argc, char *argv[])
@@ -128,7 +73,7 @@ int main(int argc, char *argv[])
     SDL_Color color = {255, 255, 255};
 
     TTF_Font *nameFont = loadFont(20);
-    drawConsoleName(screen, nameFont, name_right);
+    consoleName_drawPill(screen, nameFont, name_right);
     if (nameFont)
         TTF_CloseFont(nameFont);
 

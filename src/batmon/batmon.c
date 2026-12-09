@@ -4,6 +4,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define CHARGING_FLAG "/tmp/.charging"
+
 int main(int argc, char *argv[])
 {
     getDeviceModel();
@@ -31,10 +33,15 @@ int main(int argc, char *argv[])
                     saveFakeAxpResult(current_percentage);
                 }
                 is_charging = true;
+                // read by storyTeller to show the charging bolt next to the battery
+                FILE *flag = fopen(CHARGING_FLAG, "w");
+                if (flag != NULL)
+                    fclose(flag);
             }
         }
         else if (is_charging) {
             is_charging = false;
+            remove(CHARGING_FLAG);
             if (DEVICE_ID == MIYOO283) {
                 adc_value_g = updateADCValue(0);
                 current_percentage = batteryPercentage(adc_value_g);
@@ -111,6 +118,7 @@ static void sigHandler(int sig)
 void cleanup(void)
 {
     remove("/tmp/percBat");
+    remove(CHARGING_FLAG);
     display_free();
     close(sar_fd);
 }

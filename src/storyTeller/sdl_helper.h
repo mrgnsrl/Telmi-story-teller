@@ -1,15 +1,21 @@
 #ifndef STORYTELLER_SDL_HELPER__
 #define STORYTELLER_SDL_HELPER__
 
+#include <ifaddrs.h>
 #include <math.h>
+#include <net/if.h>
 #include <stdint.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 
 #include "SDL2/SDL.h"
 #include "SDL2/SDL_image.h"
 #include "SDL2/SDL_ttf.h"
 #include "SDL2/SDL_gfx.h"
 
+#include "system/device_model.h"
 #include "system/display.h"
+#include "utils/console_name.h"
 #include "utils/str.h"
 
 #include "./mp3_reader.h"
@@ -234,45 +240,102 @@ void video_showBattery(void) {
     video_screenWriteFont(strBatteryPercent, fontRegular16, colorBattery, 555, 2, SDL_ALIGN_CENTER);
 }
 
-// Name given to the console in Telmi Sync (Saves/.remoteName, written by telmiRemote), "Telmi" by default.
-// Read again every 10 s, so a rename over Wi-Fi shows up without a restart.
-#define CONSOLE_NAME_PATH "/mnt/SDCARD/Saves/.remoteName"
-static char video_consoleName[48] = "Telmi";
+// ---- Status bar, left of the battery: console's name, Wi-Fi, volume, charging.
 
+#define STATUS_CHARGING_FLAG "/tmp/.charging" // written by batmon
+#define STATUS_WIFI_NONE (-1)                 // no Wi-Fi on this console, or no network set up
+#define STATUS_WIFI_OFF 0
+#define STATUS_WIFI_SEARCH 1                  // switched on, not connected yet
+#define STATUS_WIFI_ON 2                      // connected (has an address)
+
+// Name given in Telmi Sync, read again every 10 s so a rename over Wi-Fi shows up without a restart.
 static const char *video_getConsoleName(void) {
+    static char name[CONSOLE_NAME_MAX + 8] = "Telmi";
     static long int lastRead = -100;
     long int now = get_time();
-    if (now - lastRead < 10) {
-        return video_consoleName;
+    if (now - lastRead >= 10 || now < lastRead) {
+        lastRead = now;
+        consoleName_read(name, sizeof(name));
     }
-    lastRead = now;
-    snprintf(video_consoleName, sizeof(video_consoleName), "Telmi");
-    FILE *fp = fopen(CONSOLE_NAME_PATH, "r");
-    if (fp != NULL) {
-        char line[48];
-        if (fgets(line, sizeof(line), fp)) {
-            line[strcspn(line, "\r\n")] = '\0';
-            if (line[0] != '\0') {
-                snprintf(video_consoleName, sizeof(video_consoleName), "%s", line);
-            }
-        }
-        fclose(fp);
-    }
-    return video_consoleName;
+    return name;
 }
 
-// The console's name at the top right, just left of the battery: a small console pictogram, then the name.
-void video_showConsoleName(void) {
-    char name[64];
-    video_fitText(video_getConsoleName(), fontRegular16, 120, name, sizeof(name));
-    int w = video_textWidth(name, fontRegular16);
-    if (w <= 0) {
-        return;
+static bool video_fileNotEmpty(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && st.st_size > 0;
+}
+
+static int video_wifiState(void) {
+    static long int lastRead = -100;
+    static int state = STATUS_WIFI_NONE;
+    long int now = get_time();
+    if (now - lastRead < 5 && now >= lastRead) {
+        return state;
     }
-    int right = 524, x = right - w;
-    video_screenWriteFont(name, fontRegular16, colorWhite60, x, 2, SDL_ALIGN_LEFT);
-    video_drawRectangle(x - 18, 6, 12, 15, 208, 192, 238);
-    video_drawRectangle(x - 16, 8, 8, 6, 37, 16, 58);
+    lastRead = now;
+    if (DEVICE_ID == MIYOO283 || (!video_fileNotEmpty("/mnt/SDCARD/Saves/wifi.conf") && !video_fileNotEmpty("/appconfigs/wpa_supplicant.conf"))) {
+        state = STATUS_WIFI_NONE;
+        return state;
+    }
+    state = STATUS_WIFI_OFF;
+    struct ifaddrs *list = NULL;
+    if (getifaddrs(&list) == 0) {
+        for (struct ifaddrs *a = list; a != NULL; a = a->ifa_next) {
+            if (a->ifa_name == NULL || strcmp(a->ifa_name, "wlan0") != 0) {
+                continue;
+            }
+            if (a->ifa_addr != NULL && a->ifa_addr->sa_family == AF_INET) {
+                state = STATUS_WIFI_ON;
+            } else if ((a->ifa_flags & IFF_UP) && state == STATUS_WIFI_OFF) {
+                state = STATUS_WIFI_SEARCH;
+            }
+        }
+        freeifaddrs(list);
+    }
+    return state;
+}
+
+// 0 = muted, 1 to 3 = waves, compared with the highest volume allowed.
+static int video_volumeLevel(void) {
+    int volume = app_volume_getCurrent(), max = parameters_getAudioVolumeMax();
+    if (volume <= 0) {
+        return 0;
+    }
+    if (max <= 0) {
+        max = 20;
+    }
+    int level = (volume * 3 + max - 1) / max;
+    return level < 1 ? 1 : (level > 3 ? 3 : level);
+}
+
+void video_showStatus(void) {
+    int x = 529; // the battery and its percentage start at 531
+    struct stat st;
+    if (stat(STATUS_CHARGING_FLAG, &st) == 0) {
+        x -= 13;
+        video_screenAddImage(SYSTEM_RESOURCES, "statusCharging.png", x, 2, 13);
+        x -= 4;
+    }
+    char icon[32];
+    snprintf(icon, sizeof(icon), "statusVolume%d.png", video_volumeLevel());
+    x -= 22;
+    video_screenAddImage(SYSTEM_RESOURCES, icon, x, 2, 22);
+    x -= 8;
+    int wifi = video_wifiState();
+    if (wifi != STATUS_WIFI_NONE) {
+        x -= 22;
+        video_screenAddImage(SYSTEM_RESOURCES, wifi == STATUS_WIFI_ON ? "statusWifiOn.png" : (wifi == STATUS_WIFI_SEARCH ? "statusWifiSearch.png" : "statusWifiOff.png"), x, 2, 22);
+        x -= 10;
+    }
+    char name[64];
+    video_fitText(video_getConsoleName(), fontRegular16, 100, name, sizeof(name));
+    int w = video_textWidth(name, fontRegular16);
+    if (w > 0) {
+        x -= w;
+        video_screenWriteFont(name, fontRegular16, colorWhite60, x, 2, SDL_ALIGN_LEFT);
+        x -= 18;
+        video_screenAddImage(SYSTEM_RESOURCES, "statusConsole.png", x, 2, 14);
+    }
 }
 
 void video_showRam(void) {
@@ -421,12 +484,15 @@ static void (*video_overlayHook)(void) = NULL;
 
 void video_applyToVideo(void) {
     video_showBattery();
-    video_showConsoleName();
+    video_showStatus();
     // video_showRam();
     SDL_BlitSurface(appSurface, NULL, screen, NULL);
     video_showAppLock();
     video_showBar();
     video_showRemoteLock();
+    if (video_remoteLocked) {
+        consoleName_drawPill(screen, fontBold20, true); // the lock screens cover the status bar
+    }
     if (video_overlayHook != NULL) {
         video_overlayHook();
     }

@@ -73,3 +73,13 @@ Génère `src/bootScreen/res/bootScreen.png` : le dragon allume sa console, dont
 Laisser le coin en haut à gauche libre : `bootScreen` y écrit le **nom de la console**
 (fichier `/mnt/SDCARD/Saves/.remoteName`, réglé depuis Telmi Sync, « Telmi » par défaut) dans une pastille,
 et la version en bas à gauche. Sur les écrans d'extinction et de batterie faible, la pastille est en haut à droite.
+
+## Icônes de la barre d'état
+
+```bash
+python3 tools/menu-cards/make_status_icons.py
+```
+
+Génère les petites icônes affichées à gauche de la batterie (`src/storyTeller/res/status*.png`, 20 px de haut) :
+nom de la console (`statusConsole`), Wi-Fi connecté / en recherche / coupé, volume 0 à 3, charge (éclair orange).
+Même style que l'icône de batterie : gris clair (189, 186, 193), traits de 2 px.

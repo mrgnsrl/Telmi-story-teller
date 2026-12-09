@@ -1,5 +1,6 @@
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
+#include <SDL2/SDL_ttf.h>
 #include <assert.h>
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -21,6 +22,7 @@
 #include "system/keymap_hw.h"
 #include "system/rumble.h"
 #include "system/system.h"
+#include "utils/console_name.h"
 #include "utils/file.h"
 #include "utils/log.h"
 #include "utils/msleep.h"
@@ -83,11 +85,20 @@ int main(void) {
 
     SDL_Init(SDL_INIT_VIDEO);
     IMG_Init(IMG_INIT_PNG);
+    TTF_Init();
 
     window = SDL_CreateWindow("main", 0, 0, DISPLAY_WIDTH, DISPLAY_HEIGHT, SDL_WINDOW_SHOWN);
     renderer = SDL_CreateRenderer(window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     screen = SDL_CreateRGBSurface(0, 640, 480, 32, 0, 0, 0, 0);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGB565, SDL_TEXTUREACCESS_STREAMING, screen->w, screen->h);
+
+    // the console's name, top left, over the animation
+    SDL_Surface *namePill = NULL;
+    TTF_Font *nameFont = TTF_OpenFont(SYSTEM_RESOURCES "Exo2-Bold.ttf", 20);
+    if (nameFont != NULL) {
+        namePill = consoleName_renderPill(nameFont);
+        TTF_CloseFont(nameFont);
+    }
 
     int min_delay = 15;
     int frame_delay = 80;
@@ -205,6 +216,10 @@ int main(void) {
                     SDL_BlitSurface(frame, NULL, screen, &frame_rect);
                     current_frame = (current_frame + 1) % frame_count;
                 }
+                if (namePill != NULL) {
+                    SDL_Rect at = consoleName_pillPosition(screen, namePill, false);
+                    SDL_BlitSurface(namePill, NULL, screen, &at);
+                }
 
                 applyScreen();
 
@@ -221,6 +236,9 @@ int main(void) {
 
     for (int i = 0; i < frame_count; i++)
         SDL_FreeSurface(frames[i]);
+    if (namePill != NULL)
+        SDL_FreeSurface(namePill);
+    TTF_Quit();
     SDL_FreeSurface(screen);
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);

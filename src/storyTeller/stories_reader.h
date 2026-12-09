@@ -1018,10 +1018,11 @@ int stories_title_folderHeader(void) {
     int x = storiesNightModeEnabled ? 110 : 16;
     char name[STR_MAX];
     video_drawRectangle(0, 0, 640, 40, 37, 16, 58);
-    video_fitText(libraryViewSeries, fontBold20, 470 - x, name, sizeof(name));
+    // the right of the bar holds the console's name and the battery (video_applyToVideo)
+    video_fitText(libraryViewSeries, fontBold20, 290 - x, name, sizeof(name));
     video_screenWriteFont("<", fontBold20, colorOrange, x, 7, SDL_ALIGN_LEFT);
     video_screenWriteFont(name, fontBold20, colorWhite, x + 20, 7, SDL_ALIGN_LEFT);
-    video_screenWriteFont("Y : retour", fontRegular16, colorWhite60, 626, 10, SDL_ALIGN_RIGHT);
+    video_screenWriteFont("Y : retour", fontRegular16, colorWhite60, x + 20 + video_textWidth(name, fontBold20) + 12, 10, SDL_ALIGN_LEFT);
     return 40;
 }
 

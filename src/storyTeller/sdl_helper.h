@@ -234,6 +234,47 @@ void video_showBattery(void) {
     video_screenWriteFont(strBatteryPercent, fontRegular16, colorBattery, 555, 2, SDL_ALIGN_CENTER);
 }
 
+// Name given to the console in Telmi Sync (Saves/.remoteName, written by telmiRemote), "Telmi" by default.
+// Read again every 10 s, so a rename over Wi-Fi shows up without a restart.
+#define CONSOLE_NAME_PATH "/mnt/SDCARD/Saves/.remoteName"
+static char video_consoleName[48] = "Telmi";
+
+static const char *video_getConsoleName(void) {
+    static long int lastRead = -100;
+    long int now = get_time();
+    if (now - lastRead < 10) {
+        return video_consoleName;
+    }
+    lastRead = now;
+    snprintf(video_consoleName, sizeof(video_consoleName), "Telmi");
+    FILE *fp = fopen(CONSOLE_NAME_PATH, "r");
+    if (fp != NULL) {
+        char line[48];
+        if (fgets(line, sizeof(line), fp)) {
+            line[strcspn(line, "\r\n")] = '\0';
+            if (line[0] != '\0') {
+                snprintf(video_consoleName, sizeof(video_consoleName), "%s", line);
+            }
+        }
+        fclose(fp);
+    }
+    return video_consoleName;
+}
+
+// The console's name at the top right, just left of the battery: a small console pictogram, then the name.
+void video_showConsoleName(void) {
+    char name[64];
+    video_fitText(video_getConsoleName(), fontRegular16, 120, name, sizeof(name));
+    int w = video_textWidth(name, fontRegular16);
+    if (w <= 0) {
+        return;
+    }
+    int right = 524, x = right - w;
+    video_screenWriteFont(name, fontRegular16, colorWhite60, x, 2, SDL_ALIGN_LEFT);
+    video_drawRectangle(x - 18, 6, 12, 15, 208, 192, 238);
+    video_drawRectangle(x - 16, 8, 8, 6, 37, 16, 58);
+}
+
 void video_showRam(void) {
     long totalKb = 0;
     long availableKb = 0;
@@ -380,6 +421,7 @@ static void (*video_overlayHook)(void) = NULL;
 
 void video_applyToVideo(void) {
     video_showBattery();
+    video_showConsoleName();
     // video_showRam();
     SDL_BlitSurface(appSurface, NULL, screen, NULL);
     video_showAppLock();

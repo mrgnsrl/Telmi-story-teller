@@ -1,4 +1,4 @@
-# Cartes du menu de démarrage
+# Cartes du menu de démarrage et écran de démarrage
 
 Ce dossier génère les images du carrousel du menu de démarrage :
 `src/storyTeller/res/menuResume.png`, `menuStories.png`, `menuMusic.png`,
@@ -61,3 +61,15 @@ Le dragon regarde vers la droite ; `flip=True` le retourne.
 2. Pictogrammes disponibles : `play`, `book`, `note`, `headphones`, `lamp` (fonction `badge` de `scene.py`) ; en ajouter un si besoin.
 3. Lancer le script avec `--preview` et regarder la planche.
 4. Ajouter l'image et son nom dans `appImages` / `appNames` de `src/storyTeller/app_selector.h`.
+
+## Écran de démarrage
+
+```bash
+python3 tools/menu-cards/make_boot_screen.py
+```
+
+Génère `src/bootScreen/res/bootScreen.png` : le dragon allume sa console, dont l'écran affiche le logo Telmi
+(`assets/telmiLogo.png`), avec l'icône de chargement (`assets/loading.png`).
+Laisser le coin en haut à gauche libre : `bootScreen` y écrit le **nom de la console**
+(fichier `/mnt/SDCARD/Saves/.remoteName`, réglé depuis Telmi Sync, « Telmi » par défaut) dans une pastille,
+et la version en bas à gauche. Sur les écrans d'extinction et de batterie faible, la pastille est en haut à droite.

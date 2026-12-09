@@ -188,6 +188,8 @@ Lecteur MP3 avec mode "player" et mode "albums".
 Les images `src/storyTeller/res/menu*.png` sont générées par **`tools/menu-cards/`** (script Python, pas de compilation) :
 `python3 tools/menu-cards/make_menu_cards.py --preview /tmp/menu-preview`. Le dragon y est redessiné en vectoriel
 et posable ; voir `tools/menu-cards/README.md` pour les règles de style et l'ajout d'une carte.
+`make_boot_screen.py` génère de la même façon l'écran de démarrage (`src/bootScreen/res/bootScreen.png`) ;
+`bootScreen` y écrit le nom de la console (`Saves/.remoteName`) en haut à gauche.
 
 ## Polices et couleurs
 

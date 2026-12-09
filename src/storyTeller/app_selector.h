@@ -18,8 +18,11 @@
 #include "./music_player.h"
 #include "./stories_reader.h"
 #include "./night_light.h"
+#include "./app_stats.h"
 
-static char appImages[APP_COUNT][32] = {"selectStories.png", "selectMusic.png", "selectNightMode.png", "selectResume.png", "selectNightLight.png"};
+// cards of the start menu (4:3, a pictogram in the top left corner of each) and their names
+static char appImages[APP_COUNT][32] = {"menuStories.png", "menuMusic.png", "menuNightMode.png", "menuResume.png", "menuNightLight.png"};
+static const char *appNames[APP_COUNT] = {"Histoires", "Musique", "Mode nuit", "Reprendre", "Veilleuse"};
 // order of the menus with left / right
 static const int appOrder[APP_COUNT] = {APP_RESUME, APP_STORIES, APP_MUSIC, APP_NIGHTMODE, APP_NIGHTLIGHT};
 
@@ -42,8 +45,146 @@ int app_validAppIndex(int currentAppIndex, int direction) {
     return APP_STORIES;
 }
 
+// numbers shown under the menus, counted once (again after content arrives over Wi-Fi)
+static int appStoriesCount = -1, appTracksCount = -1;
+
+static void app_countContent(void) {
+    if (appStoriesCount < 0) {
+        appStoriesCount = 0;
+        DIR *d = opendir(STORIES_RESOURCES);
+        if (d != NULL) {
+            struct dirent *e;
+            while ((e = readdir(d)) != NULL) {
+                if (stories_isStoryDir(e)) {
+                    appStoriesCount++;
+                }
+            }
+            closedir(d);
+        }
+    }
+    if (appTracksCount < 0) {
+        appTracksCount = 0;
+        DIR *d = opendir(MUSICPLAYER_RESOURCES);
+        if (d != NULL) {
+            struct dirent *e;
+            while ((e = readdir(d)) != NULL) {
+                if (musicplayer_isTrackFile(e)) {
+                    appTracksCount++;
+                }
+            }
+            closedir(d);
+        }
+    }
+}
+
+// the story "Reprendre" starts with (Saves/.lastStory), "" when none or no longer on the card
+static void app_lastStory(char *dir, size_t size, char *title, size_t titleSize) {
+    dir[0] = '\0';
+    title[0] = '\0';
+    FILE *fp = fopen(LIBRARY_LAST_STORY_PATH, "r");
+    if (fp == NULL) {
+        return;
+    }
+    if (fgets(dir, (int) size, fp) != NULL) {
+        dir[strcspn(dir, "\r\n")] = '\0';
+    }
+    fclose(fp);
+    char path[STR_MAX * 2];
+    snprintf(path, sizeof(path), "%s%s/metadata.json", STORIES_RESOURCES, dir);
+    cJSON *metadata = json_load(path);
+    if (metadata == NULL) {
+        dir[0] = '\0';
+        return;
+    }
+    cJSON *t = cJSON_GetObjectItem(metadata, "title"), *label = cJSON_GetObjectItem(metadata, "seasonLabel");
+    snprintf(title, titleSize, "%s%s%s", cJSON_IsString(t) ? t->valuestring : "",
+             cJSON_IsString(label) && label->valuestring[0] ? " · " : "", cJSON_IsString(label) ? label->valuestring : "");
+    cJSON_Delete(metadata);
+}
+
+// one card of the menu carousel (app: index of the app), drawn width w at (x, y)
+static void app_drawCard(int app, int x, int y, int w, bool current, const char *lastStoryDir) {
+    int h = w * 3 / 4;
+    if (current) {
+        video_drawRectangle(x - 6, y - 6, w + 12, h + 12, 255, 181, 0);
+    }
+    video_drawRectangle(x, y, w, h, 37, 16, 58);
+    if (app == APP_RESUME && lastStoryDir[0] != '\0') {
+        // the story itself rather than a drawing, with the "resume" sign
+        char storyPath[STR_MAX * 2];
+        snprintf(storyPath, sizeof(storyPath), "%s%s/", STORIES_RESOURCES, lastStoryDir);
+        video_screenAddImage(storyPath, "title.png", x, y, w);
+        int size = w >= 300 ? 56 : 32;
+        video_screenAddImage(SYSTEM_RESOURCES, "storytellerResumeStory.png", x + 8, y + 8, size);
+    } else {
+        video_screenAddImage(SYSTEM_RESOURCES, appImages[app], x, y, w);
+    }
+}
+
+// Start menu: a carousel like the stories (the menu chosen big in the middle, the others on the sides), its name
+// and what it holds under it, dots for the position, and the listening time left today when there is a limit.
 void app_refreshScreen(void) {
-    video_displayImage(SYSTEM_RESOURCES, appImages[appIndex]);
+    app_countContent();
+    char lastDir[STR_MAX], lastTitle[STR_MAX];
+    app_lastStory(lastDir, sizeof(lastDir), lastTitle, sizeof(lastTitle));
+
+    video_drawRectangle(0, 0, 640, 480, 37, 16, 58);
+    int w = 360, h = w * 3 / 4, x = (640 - w) / 2, y = 44;
+    int sw = 180, sh = sw * 3 / 4, sy = y + (h - sh) / 2;
+    app_drawCard(app_validAppIndex(appIndex, -1), x - 14 - sw, sy, sw, false, lastDir);
+    app_drawCard(app_validAppIndex(appIndex, 1), x + w + 14, sy, sw, false, lastDir);
+    app_drawCard(appIndex, x, y, w, true, lastDir);
+
+    video_screenWriteFont(appNames[appIndex], fontBold24, colorWhite, 320, y + h + 16, SDL_ALIGN_CENTER);
+    char info[STR_MAX], line[STR_MAX];
+    switch (appIndex) {
+        case APP_RESUME:
+            snprintf(info, sizeof(info), "%s", lastTitle[0] ? lastTitle : "Dernière histoire et favoris");
+            break;
+        case APP_STORIES:
+            snprintf(info, sizeof(info), "%i histoire%s", appStoriesCount, appStoriesCount > 1 ? "s" : "");
+            break;
+        case APP_MUSIC:
+            snprintf(info, sizeof(info), "%i morceau%s", appTracksCount, appTracksCount > 1 ? "x" : "");
+            break;
+        case APP_NIGHTMODE:
+            snprintf(info, sizeof(info), "Des histoires pour s'endormir, écran éteint");
+            break;
+        default:
+            snprintf(info, sizeof(info), "Lumière douce et sons calmes");
+            break;
+    }
+    video_fitText(info, fontRegular18, 600, line, sizeof(line));
+    video_screenWriteFont(line, fontRegular18, colorWhite60, 320, y + h + 50, SDL_ALIGN_CENTER);
+
+    // position: one dot per menu shown (the night mode can be hidden)
+    int shown = 0, position = 0;
+    for (int i = 0; i < APP_COUNT; i++) {
+        if (appOrder[i] == APP_NIGHTMODE && parameters_getStoryDisableNightMode()) {
+            continue;
+        }
+        if (appOrder[i] == appIndex) {
+            position = shown;
+        }
+        shown++;
+    }
+    int dx = 320 - (shown * 22) / 2;
+    for (int i = 0; i < shown; i++) {
+        if (i == position) {
+            video_drawRectangle(dx + i * 22, 448, 12, 12, 255, 181, 0);
+        } else {
+            video_drawRectangle(dx + i * 22 + 2, 450, 8, 8, 110, 90, 130);
+        }
+    }
+
+    int left = stats_dailyLimitRemaining();
+    if (left > 0) {
+        char limit[64];
+        sprintf(limit, "Encore %i min aujourd'hui", (left + 59) / 60);
+        video_screenWriteFont(limit, fontRegular16, colorWhite60, 16, 10, SDL_ALIGN_LEFT);
+    }
+
+    video_applyToVideo();
     display_setScreen(true);
     autosleep_unlock(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
 }
@@ -342,6 +483,8 @@ bool app_reloadContentIfIdle(void) {
     }
     unlink(APP_CONTENT_CHANGED_FLAG);
     video_clearCacheSurfaces();
+    appStoriesCount = -1; // counted again for the start menu
+    appTracksCount = -1;
     stories_invalidateList();
     musicplayer_invalidateList();
     return true;

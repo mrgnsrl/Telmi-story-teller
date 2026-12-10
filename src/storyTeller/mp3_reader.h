@@ -414,6 +414,11 @@ static void audio_mixVoiceLocked(int16_t *out, int len) {
     }
     size_t done = 0;
     int result = mpg123_decode(voiceMpg, NULL, 0, voiceBuffer, (size_t) len, &done);
+    // the first call only announces the stream's format (MPG123_NEW_FORMAT, nothing decoded): decode again,
+    // otherwise the message was closed before a single sample was played
+    for (int tries = 0; result == MPG123_NEW_FORMAT && done == 0 && tries < 3; tries++) {
+        result = mpg123_decode(voiceMpg, NULL, 0, voiceBuffer, (size_t) len, &done);
+    }
     if (!(result == MPG123_OK || result == MPG123_NEW_FORMAT) || done == 0) {
         audio_closeVoiceLocked();
         return;

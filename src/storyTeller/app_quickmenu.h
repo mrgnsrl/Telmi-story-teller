@@ -36,6 +36,9 @@ static int quickmenuIndex = 0;
 static char quickmenuAddress[32] = {'\0'};
 static char quickmenuCode[8] = {'\0'};
 static long int quickmenuRefreshed = 0;
+// the screen stays on while the menu is open; closed by itself after 10 minutes without a button
+#define QUICKMENU_IDLE_CLOSE 600
+static long int quickmenuLastAction = 0;
 static bool quickmenuSettings = false;
 static bool quickmenuCodePage = false;
 static bool quickmenuUnlocked = false;
@@ -322,6 +325,7 @@ bool quickmenu_isOpen(void) {
 }
 
 void quickmenu_open(void) {
+    quickmenuLastAction = get_time();
     quickmenuOpen = true;
     quickmenuSettings = false;
     quickmenuCodePage = false;
@@ -342,6 +346,7 @@ void quickmenu_close(void) {
 }
 
 void quickmenu_up(void) {
+    quickmenuLastAction = get_time();
     autosleep_keepAwake();
     if (quickmenuCodePage) {
         quickmenuDigits[quickmenuDigit] = (quickmenuDigits[quickmenuDigit] + 1) % 10;
@@ -356,6 +361,7 @@ void quickmenu_up(void) {
 }
 
 void quickmenu_down(void) {
+    quickmenuLastAction = get_time();
     autosleep_keepAwake();
     if (quickmenuCodePage) {
         quickmenuDigits[quickmenuDigit] = (quickmenuDigits[quickmenuDigit] + 9) % 10;
@@ -370,6 +376,7 @@ void quickmenu_down(void) {
 }
 
 void quickmenu_left(void) {
+    quickmenuLastAction = get_time();
     autosleep_keepAwake();
     if (quickmenuCodePage) {
         quickmenuDigit = (quickmenuDigit + 3) % 4;
@@ -381,6 +388,7 @@ void quickmenu_left(void) {
 }
 
 void quickmenu_right(void) {
+    quickmenuLastAction = get_time();
     autosleep_keepAwake();
     if (quickmenuCodePage) {
         quickmenuDigit = (quickmenuDigit + 1) % 4;
@@ -393,6 +401,7 @@ void quickmenu_right(void) {
 
 // B / X / Y: from the settings page back to the menu, else close.
 void quickmenu_back(void) {
+    quickmenuLastAction = get_time();
     if (quickmenuCodePage) {
         quickmenuCodePage = false;
     } else if (quickmenuSettings) {
@@ -403,6 +412,7 @@ void quickmenu_back(void) {
 }
 
 void quickmenu_ok(void) {
+    quickmenuLastAction = get_time();
     autosleep_keepAwake();
     if (quickmenuSettings) {
         quicksetting_change(quickmenuSettingIndex, 1);
@@ -441,7 +451,15 @@ void quickmenu_ok(void) {
 
 // Once per second while open: the address appears once the Wi-Fi is connected. True = redraw.
 bool quickmenu_tick(void) {
-    if (!quickmenuOpen || get_time() - quickmenuRefreshed < 2) {
+    if (!quickmenuOpen) {
+        return false;
+    }
+    if (get_time() - quickmenuLastAction >= QUICKMENU_IDLE_CLOSE) {
+        quickmenu_close();
+        return true;
+    }
+    autosleep_keepAwake(); // no screen sleep in the menu (the settings are read on the screen)
+    if (get_time() - quickmenuRefreshed < 2) {
         return false;
     }
     char before[32];

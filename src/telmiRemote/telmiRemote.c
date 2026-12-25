@@ -891,6 +891,11 @@ static void handleStories(int fd) {
                 if (cJSON_IsString(uuid)) cJSON_AddStringToObject(item, "uuid", uuid->valuestring);
                 if (cJSON_IsString(title)) cJSON_AddStringToObject(item, "title", title->valuestring);
                 cJSON_AddNumberToObject(item, "version", cJSON_IsNumber(version) ? version->valuedouble : 0);
+                /* podcast and season: Telmi Sync recognises a pack sent under another id (built again since) */
+                cJSON *series = cJSON_GetObjectItem(md, "series");
+                cJSON *seasonLabel = cJSON_GetObjectItem(md, "seasonLabel");
+                if (cJSON_IsString(series)) cJSON_AddStringToObject(item, "series", series->valuestring);
+                if (cJSON_IsString(seasonLabel)) cJSON_AddStringToObject(item, "seasonLabel", seasonLabel->valuestring);
             }
             cJSON_Delete(md);
             cJSON_AddItemToArray(array, item);

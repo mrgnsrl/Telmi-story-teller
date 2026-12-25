@@ -21,6 +21,8 @@
 // the console settings without a computer.
 // UP / DOWN choose, A validates, B / X / Y / START + SELECT close. Playback goes on underneath.
 // Settings page: UP / DOWN choose, LEFT / RIGHT (or A) change the value, saved at once; B goes back.
+// The settings page asks first for a 4-digit code (parameter settingsCode, 6927 by default, set in Telmi Sync;
+// -1 = no code): UP / DOWN change a digit, LEFT / RIGHT move, A checks it. Asked again each time the menu opens.
 //
 
 #define QUICKMENU_WIFI 0
@@ -35,6 +37,11 @@ static char quickmenuAddress[32] = {'\0'};
 static char quickmenuCode[8] = {'\0'};
 static long int quickmenuRefreshed = 0;
 static bool quickmenuSettings = false;
+static bool quickmenuCodePage = false;
+static bool quickmenuUnlocked = false;
+static bool quickmenuCodeWrong = false;
+static int quickmenuDigits[4] = {0, 0, 0, 0};
+static int quickmenuDigit = 0;
 static int quickmenuSettingIndex = 0;
 static int quickmenuSettingFirst = 0;
 
@@ -229,12 +236,41 @@ static void quickmenu_readInfo(void) {
     quickmenuRefreshed = get_time();
 }
 
+static void quickmenu_drawCode(void) {
+    SDL_Color light = {224, 214, 238}, dim = {167, 150, 196}, dark = {37, 16, 58};
+    SDL_FillRect(screen, &(SDL_Rect) {80, 70, 480, 340}, SDL_MapRGB(screen->format, 37, 16, 58));
+    SDL_FillRect(screen, &(SDL_Rect) {80, 70, 480, 4}, SDL_MapRGB(screen->format, 255, 181, 0));
+    video_screenText("Code parent", fontBold24, colorOrange, 92);
+    video_screenText("Pour ouvrir les paramètres", fontRegular18, dim, 132);
+    for (int d = 0; d < 4; d++) {
+        int x = 320 - 2 * 70 + d * 70 + 6;
+        bool selected = d == quickmenuDigit;
+        SDL_FillRect(screen, &(SDL_Rect) {x, 182, 58, 72},
+                     selected ? SDL_MapRGB(screen->format, 255, 181, 0) : SDL_MapRGB(screen->format, 70, 45, 98));
+        char digit[2] = {(char) ('0' + quickmenuDigits[d]), '\0'};
+        SDL_Surface *surface = TTF_RenderUTF8_Blended(fontBold24, digit, selected ? dark : light);
+        if (surface != NULL) {
+            SDL_BlitSurface(surface, NULL, screen, &(SDL_Rect) {x + 29 - surface->w / 2, 218 - surface->h / 2});
+            SDL_FreeSurface(surface);
+        }
+    }
+    if (quickmenuCodeWrong) {
+        video_screenText("Code incorrect", fontBold18, colorRed, 276);
+    }
+    video_screenText("Haut / bas : chiffre     Gauche / droite : bouger", fontRegular16, dim, 336);
+    video_screenText("A : valider     B : retour", fontRegular16, dim, 362);
+}
+
 static void quickmenu_draw(void) {
     if (!quickmenuOpen) {
         return;
     }
     if (quickmenuSettings) {
         quickmenu_drawSettings();
+        return;
+    }
+    if (quickmenuCodePage) {
+        quickmenu_drawCode();
         return;
     }
     SDL_Color light = {224, 214, 238}, dim = {167, 150, 196};
@@ -288,6 +324,8 @@ bool quickmenu_isOpen(void) {
 void quickmenu_open(void) {
     quickmenuOpen = true;
     quickmenuSettings = false;
+    quickmenuCodePage = false;
+    quickmenuUnlocked = false;
     quickmenuIndex = care_wifiAvailable() ? QUICKMENU_WIFI : QUICKMENU_SETTINGS;
     quickmenu_readInfo();
     video_overlayHook = quickmenu_draw;
@@ -298,11 +336,18 @@ void quickmenu_open(void) {
 void quickmenu_close(void) {
     quickmenuOpen = false;
     quickmenuSettings = false;
+    quickmenuCodePage = false;
+    quickmenuUnlocked = false;
     video_overlayHook = NULL;
 }
 
 void quickmenu_up(void) {
     autosleep_keepAwake();
+    if (quickmenuCodePage) {
+        quickmenuDigits[quickmenuDigit] = (quickmenuDigits[quickmenuDigit] + 1) % 10;
+        quickmenuCodeWrong = false;
+        return;
+    }
     if (quickmenuSettings) {
         quickmenuSettingIndex = (quickmenuSettingIndex + QUICKSETTINGS_COUNT - 1) % QUICKSETTINGS_COUNT;
         return;
@@ -312,6 +357,11 @@ void quickmenu_up(void) {
 
 void quickmenu_down(void) {
     autosleep_keepAwake();
+    if (quickmenuCodePage) {
+        quickmenuDigits[quickmenuDigit] = (quickmenuDigits[quickmenuDigit] + 9) % 10;
+        quickmenuCodeWrong = false;
+        return;
+    }
     if (quickmenuSettings) {
         quickmenuSettingIndex = (quickmenuSettingIndex + 1) % QUICKSETTINGS_COUNT;
         return;
@@ -321,6 +371,10 @@ void quickmenu_down(void) {
 
 void quickmenu_left(void) {
     autosleep_keepAwake();
+    if (quickmenuCodePage) {
+        quickmenuDigit = (quickmenuDigit + 3) % 4;
+        return;
+    }
     if (quickmenuSettings) {
         quicksetting_change(quickmenuSettingIndex, -1);
     }
@@ -328,6 +382,10 @@ void quickmenu_left(void) {
 
 void quickmenu_right(void) {
     autosleep_keepAwake();
+    if (quickmenuCodePage) {
+        quickmenuDigit = (quickmenuDigit + 1) % 4;
+        return;
+    }
     if (quickmenuSettings) {
         quicksetting_change(quickmenuSettingIndex, 1);
     }
@@ -335,7 +393,9 @@ void quickmenu_right(void) {
 
 // B / X / Y: from the settings page back to the menu, else close.
 void quickmenu_back(void) {
-    if (quickmenuSettings) {
+    if (quickmenuCodePage) {
+        quickmenuCodePage = false;
+    } else if (quickmenuSettings) {
         quickmenuSettings = false;
     } else {
         quickmenu_close();
@@ -348,7 +408,24 @@ void quickmenu_ok(void) {
         quicksetting_change(quickmenuSettingIndex, 1);
         return;
     }
-    if (quickmenuIndex == QUICKMENU_SETTINGS) {
+    if (quickmenuCodePage) {
+        int code = quickmenuDigits[0] * 1000 + quickmenuDigits[1] * 100 + quickmenuDigits[2] * 10 + quickmenuDigits[3];
+        if (code != parameters_getSettingsCode()) {
+            quickmenuCodeWrong = true;
+            quickmenuDigits[0] = quickmenuDigits[1] = quickmenuDigits[2] = quickmenuDigits[3] = 0;
+            quickmenuDigit = 0;
+            return;
+        }
+        quickmenuCodePage = false;
+        quickmenuUnlocked = true;
+    } else if (quickmenuIndex == QUICKMENU_SETTINGS && !quickmenuUnlocked && parameters_getSettingsCode() >= 0) {
+        quickmenuCodePage = true;
+        quickmenuCodeWrong = false;
+        quickmenuDigits[0] = quickmenuDigits[1] = quickmenuDigits[2] = quickmenuDigits[3] = 0;
+        quickmenuDigit = 0;
+        return;
+    }
+    if (quickmenuIndex == QUICKMENU_SETTINGS) { // code right, already given since the menu opened, or no code
         quickmenuSettings = true;
         quickmenuSettingIndex = 0;
         quickmenuSettingFirst = 0;

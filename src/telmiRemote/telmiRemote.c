@@ -539,6 +539,7 @@ static const ParamSpec PARAM_SPECS[] = {
     {"wifiHoursStart", P_INT, 0, 1439},
     {"wifiHoursEnd", P_INT, 0, 1439},
     {"nightLightMinutes", P_INT, 5, 240},
+    {"settingsCode", P_INT, -1, 9999}, /* code of the settings page on the console, -1 = none */
     {"storyDisplayTiles", P_BOOL, 0, 1},
     {"storyDisableNightMode", P_BOOL, 0, 1},
     {"storyDisableTimeline", P_BOOL, 0, 1},

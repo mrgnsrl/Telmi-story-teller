@@ -42,6 +42,8 @@ static int app_parameters_wifiHoursStart = 0;
 static int app_parameters_wifiHoursEnd = 0;
 // Night light: sounds and dim light, stopped after this many minutes
 static int app_parameters_nightLightMinutes = 30;
+// code asked before the settings page of the START + SELECT menu, 4 digits; -1 = no code
+static int app_parameters_settingsCode = 6927;
 static bool app_parameters_storyDisplayTiles = false;
 static bool app_parameters_storyDisableNightMode = false;
 static bool app_parameters_storyDisableTimeline = false;
@@ -188,6 +190,10 @@ bool parameters_isWifiWanted(bool charging) {
 
 int parameters_getWifiMode(void) {
     return app_parameters_wifiMode;
+}
+
+int parameters_getSettingsCode(void) {
+    return app_parameters_settingsCode;
 }
 
 int parameters_getNightLightMinutes(void) {
@@ -346,6 +352,11 @@ void parameters_init(void) {
         json_getInt(parameters, "wifiHoursEnd", &app_parameters_wifiHoursEnd);
         if (app_parameters_wifiMode < 0 || app_parameters_wifiMode > 3) {
             app_parameters_wifiMode = 3;
+        }
+        app_parameters_settingsCode = 6927;
+        json_getInt(parameters, "settingsCode", &app_parameters_settingsCode);
+        if (app_parameters_settingsCode < -1 || app_parameters_settingsCode > 9999) {
+            app_parameters_settingsCode = 6927;
         }
         app_parameters_nightLightMinutes = 30;
         json_getInt(parameters, "nightLightMinutes", &app_parameters_nightLightMinutes);

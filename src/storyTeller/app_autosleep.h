@@ -1,6 +1,8 @@
 #ifndef STORYTELLER_APP_AUTOSLEEP__
 #define STORYTELLER_APP_AUTOSLEEP__
 
+#include "./app_screenhold.h"
+
 #include <time.h>
 
 #include "system/display.h"
@@ -37,6 +39,10 @@ bool autosleep_isSleepingTime(void)
 {
     long int cTime = autosleep_timestamp();
     if(app_autosleep_locked || cTime <= app_autosleep_time) {
+        return false;
+    }
+    if(screenhold_active()) { // a button pressed just now, or the START + SELECT menu open
+        autosleep_keepAwake();
         return false;
     }
     // same times (music playing, end of the night light): shut down directly, as before

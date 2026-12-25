@@ -237,7 +237,7 @@ void musicplayer_screenUpdate(bool forceDraw) {
         bool enableScreen = applock_isLockRecentlyChanged() || applock_isUnlocking() || app_volume_isShowed() || app_brightness_isShowed();
         int inactivityTime = ts - musicPlayerLastActivity;
 
-        if (inactivityTime > 10 && !enableScreen) {
+        if (inactivityTime > 10 && !enableScreen && !screenhold_active()) {
             video_displayBlackScreen();
             display_setScreen(false);
             return;

@@ -325,6 +325,7 @@ bool quickmenu_isOpen(void) {
 }
 
 void quickmenu_open(void) {
+    screenhold_for(5);
     quickmenuLastAction = get_time();
     quickmenuOpen = true;
     quickmenuSettings = false;
@@ -459,6 +460,7 @@ bool quickmenu_tick(void) {
         return true;
     }
     autosleep_keepAwake(); // no screen sleep in the menu (the settings are read on the screen)
+    screenhold_for(3);
     if (get_time() - quickmenuRefreshed < 2) {
         return false;
     }

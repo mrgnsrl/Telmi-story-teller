@@ -68,6 +68,7 @@ static int storyActionOptionIndex = 0;
 static int storyActionOptionsCount = 0;
 static double storyTime = 0;
 static bool storyScreenEnabled = true;
+static bool storyScreenOffPending = false;
 static bool storyAutoplay = false;
 static bool storyOkAction = true;
 
@@ -822,7 +823,11 @@ void stories_readStage(void) {
             storyShowTimeline = !parameters_getStoryDisableTimeline();
             video_displayBlackScreen();
             if (!applock_isLockRecentlyChanged() && !applock_isUnlocking() && !app_volume_isShowed() && !app_brightness_isShowed()) {
-                display_setScreen(false);
+                if (screenhold_active()) {
+                    storyScreenOffPending = true; // switched off once nobody has touched a button for a while
+                } else {
+                    display_setScreen(false);
+                }
             }
             if (storiesNightModeEnabled) {
                 storiesNightModeCurrentAudio[0] = '\0';
@@ -1448,6 +1453,13 @@ bool stories_callCallback(void) {
 }
 
 void stories_update(void) {
+    // story without picture started just after a button: the screen goes off once the buttons are left alone
+    if (storyScreenOffPending && !screenhold_active()) {
+        storyScreenOffPending = false;
+        if (!storyScreenEnabled && display_enabled) {
+            display_setScreen(false);
+        }
+    }
     if (!stories_callCallback()) {
         stories_screenUpdate();
     }

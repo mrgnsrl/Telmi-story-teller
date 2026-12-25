@@ -212,6 +212,9 @@ int main(int argc, char *argv[]) {
             if (!keyinput_isValid()) {
                 continue;
             }
+            if (ev.code != HW_BTN_POWER) {
+                screenhold_for(SCREENHOLD_AFTER_BUTTON); // someone is using the console: the screen stays on
+            }
             // screen asleep for inactivity: the first press only wakes it up
             if (ev.value == PRESSED && autosleep_isScreenSlept() && ev.code != HW_BTN_POWER) {
                 autosleep_wakeScreen();

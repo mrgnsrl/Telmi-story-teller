@@ -74,7 +74,7 @@ static const QuickSetting quickSettings[] = {
     {"Durée de la veilleuse", "nightLightMinutes", QM_MINUTES, 8, {10, 15, 20, 30, 45, 60, 90, 120}},
     {"Limite par jour", "dailyLimitMinutes", QM_MINUTES, 9, {0, 15, 30, 45, 60, 90, 120, 180, 240}},
     {"Extinction de l'écran", "screenOnInactivityTime", QM_SECONDS, 6, {30, 60, 120, 180, 300, 600}},
-    {"Son du haut-parleur", "speakerProfile", QM_CHOICE, 3, {0, 1, 2}, {"naturel", "équilibré", "renforcé"}},
+    {"Son du haut-parleur", "speakerProfile", QM_CHOICE, 5, {0, 1, 2, 3, 4}, {"original", "adouci", "très adouci", "grand HP", "grand HP + basses"}},
     {"Wi-Fi automatique", "wifiMode", QM_CHOICE, 4, {3, 1, 2, 0}, {"à la demande", "en charge", "horaires", "toujours"}},
     {"Affichage des histoires", "storyDisplayTiles", QM_CHOICE, 2, {0, 1}, {"grille", "carrousel"}},
     {"Mode nuit", "storyDisableNightMode", QM_BOOL_NOT, 2, {0, 1}},

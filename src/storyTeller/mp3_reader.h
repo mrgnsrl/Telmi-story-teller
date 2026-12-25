@@ -581,7 +581,7 @@ void audio_duration_cache_set(const char *path, double duration) {
     audioDurationCache[0].duration = duration;
 }
 
-// Speaker sound profile (0 off, 1 soft, 2 strong), see speaker_dsp.h.
+// Speaker sound profile (0 off, 1 soft, 2 strong, 3 big speaker, 4 big speaker + bass), see speaker_dsp.h.
 void audio_setSpeakerProfile(int profile) {
     pthread_mutex_lock(&audioMutex);
     speakerDsp_setProfile(profile);

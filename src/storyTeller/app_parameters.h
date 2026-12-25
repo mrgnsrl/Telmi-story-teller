@@ -18,7 +18,7 @@ static int app_parameters_screenOnInactivityTime = 120;
 static int app_parameters_screenOffInactivityTime = 300;
 static int app_parameters_musicInactivityTime = 3600;
 static int app_parameters_sleepTimerMinutes = 0; // 0 = disabled
-static int app_parameters_speakerProfile = 1; // speaker sound shaping: 0 off, 1 soft, 2 strong
+static int app_parameters_speakerProfile = 1; // speaker sound shaping: 0 off, 1 soft, 2 strong, 3 big speaker, 4 big + bass
 // Schedules per kind of day (school day, weekend, school holidays). The weekend and holiday values
 // are optional ("...Weekend" / "...Holiday" keys, -1 or absent = same as a school day).
 #define DAY_SCHOOL 0
@@ -329,7 +329,7 @@ void parameters_init(void) {
         json_getInt(parameters, "musicInactivityTime", &app_parameters_musicInactivityTime);
         json_getInt(parameters, "sleepTimerMinutes", &app_parameters_sleepTimerMinutes);
         json_getInt(parameters, "speakerProfile", &app_parameters_speakerProfile);
-        if (app_parameters_speakerProfile < 0 || app_parameters_speakerProfile > 2) {
+        if (app_parameters_speakerProfile < 0 || app_parameters_speakerProfile > 4) {
             app_parameters_speakerProfile = 1;
         }
         json_getDouble(parameters, "quietHoursVolumeMax", &app_parameters_quietHoursVolumeMax);

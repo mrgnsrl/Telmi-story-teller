@@ -303,13 +303,19 @@ int main(int argc, char *argv[]) {
                             case HW_BTN_DOWN:
                                 quickmenu_down();
                                 break;
+                            case HW_BTN_LEFT:
+                                quickmenu_left();
+                                break;
+                            case HW_BTN_RIGHT:
+                                quickmenu_right();
+                                break;
                             case HW_BTN_A:
                                 quickmenu_ok();
                                 break;
                             case HW_BTN_B:
                             case HW_BTN_X:
                             case HW_BTN_Y:
-                                quickmenu_close();
+                                quickmenu_back();
                                 break;
                             default:
                                 break;

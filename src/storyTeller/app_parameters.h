@@ -372,6 +372,26 @@ void parameters_init(void) {
 }
 
 /**
+ * Changes one value of the parameters file from the console itself (START + SELECT menu) and applies it.
+ * Other keys, written by Telmi Sync, are kept as they are.
+ */
+void parameters_set(const char *key, double value, bool isBool) {
+    cJSON *parameters = json_load(APP_PARAMETERS_PATH);
+    if (parameters == NULL) {
+        parameters = cJSON_CreateObject();
+    }
+    cJSON *item = isBool ? cJSON_CreateBool(value != 0.0) : cJSON_CreateNumber(value);
+    if (cJSON_GetObjectItem(parameters, key) != NULL) {
+        cJSON_ReplaceItemInObject(parameters, key, item);
+    } else {
+        cJSON_AddItemToObject(parameters, key, item);
+    }
+    json_save(parameters, APP_PARAMETERS_PATH);
+    cJSON_Delete(parameters);
+    parameters_init(); // reads it back (also records the new modification time: no second reload)
+}
+
+/**
  * Re-reads the parameters file when it changed on disk (e.g. written by telmiRemote over Wi-Fi).
  * Cheap: one stat() every APP_PARAMETERS_RELOAD_CHECK_INTERVAL seconds.
  * @return true if the parameters were reloaded.

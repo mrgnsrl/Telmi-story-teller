@@ -59,6 +59,10 @@ static int storiesCount = 0;
 static int storyIndex = 0;
 
 static cJSON *storyJson = NULL;
+// Episode titles of a pack made by Telmi Sync (podcasts, audio lists): notes.json {"s0.3": {"title": "s0.3", "notes":
+// "<episode title>"}}. Shown in a pill at the bottom of the episode's picture, like the season of a pack.
+// NULL for other stories (Studio notes are the author's own notes) and when the pictures already carry the title.
+static cJSON *storyEpisodeTitles = NULL;
 static bool hasInventory = false;
 static int storyInventoryCountLength = -1;
 static int *storyInventoryCount = NULL;
@@ -88,7 +92,58 @@ static void (*callback_stories_reset)(void);
 
 static void (*callback_stories_audio_hook)(void);
 
+void stories_episodeTitles_free(void) {
+    if (storyEpisodeTitles != NULL) {
+        cJSON_Delete(storyEpisodeTitles);
+        storyEpisodeTitles = NULL;
+    }
+}
+
+void stories_episodeTitles_load(void) {
+    stories_episodeTitles_free();
+    char path[STR_MAX];
+    sprintf(path, "%s%s/metadata.json", STORIES_RESOURCES, storiesList[storyIndex]);
+    cJSON *metadata = json_load(path);
+    // title already drawn on the pictures by Telmi Sync (option "titre sur les images"): not twice
+    bool onImages = metadata != NULL && cJSON_IsTrue(cJSON_GetObjectItem(metadata, "episodeTitlesOnImages"));
+    if (metadata != NULL) {
+        cJSON_Delete(metadata);
+    }
+    if (onImages) {
+        return;
+    }
+    sprintf(path, "%s%s/notes.json", STORIES_RESOURCES, storiesList[storyIndex]);
+    storyEpisodeTitles = json_load(path);
+}
+
+// title of the current stage when it is an episode of a Telmi Sync pack ("" otherwise)
+const char *stories_episodeTitle(void) {
+    if (storyEpisodeTitles == NULL || storyStageKey[0] == '\0') {
+        return "";
+    }
+    cJSON *note = cJSON_GetObjectItem(storyEpisodeTitles, storyStageKey);
+    const char *key = cJSON_GetStringValue(cJSON_GetObjectItem(note, "title"));
+    const char *title = cJSON_GetStringValue(cJSON_GetObjectItem(note, "notes"));
+    // a Telmi Sync note is named after its stage; a Studio note has a name of its own and is not a title
+    if (key == NULL || title == NULL || strcmp(key, storyStageKey) != 0) {
+        return "";
+    }
+    return title;
+}
+
+void stories_episodeTitle_draw(void) {
+    const char *title = stories_episodeTitle();
+    if (title[0] == '\0') {
+        return;
+    }
+    char text[STR_MAX];
+    // one line, shortened with "…" (the pill's 8 px margins on each side included)
+    video_fitText(title, fontBold24, 640 - 2 * 15 - 16, text, sizeof(text));
+    video_drawPill(text, fontBold24, 15, 480 - 15 - video_pillHeight(fontBold24));
+}
+
 // Nothing to show: no story at all, or an empty view ("Reprendre" without last story nor favorites)
+
 static bool stories_isEmpty(void) {
     return storiesCount == 0 || (storyActionKey[0] == '\0' && !storyAutoplay && !storiesNightModePlaying && libraryViewCount == 0);
 }
@@ -799,6 +854,9 @@ void stories_readStage(void) {
         storyScreenEnabled = true;
         video_screenBlack();
         video_screenAddImage(story_image_path, cJSON_GetStringValue(imageJson), 0, 0, 640);
+        if (!hasInventory) {
+            stories_episodeTitle_draw();
+        }
         if (!storiesNightModeEnabled && library_isOptionListened(storiesList[storyIndex], storyJson, stageNode)) {
             video_screenAddImage(SYSTEM_RESOURCES, "storytellerListened.png", 569, 15, 56);
         }
@@ -952,6 +1010,7 @@ void stories_load(void) {
     if (storyJson == NULL) {
         return;
     }
+    stories_episodeTitles_load();
 
     cJSON *inventory = cJSON_GetObjectItem(storyJson, "inventory");
     hasInventory = inventory != NULL && cJSON_IsArray(inventory) && cJSON_GetArraySize(inventory) > 0;
@@ -1441,6 +1500,7 @@ void stories_reset(void) {
         cJSON_free(storyJson);
         storyJson = NULL;
     }
+    stories_episodeTitles_free();
     stories_title();
 }
 

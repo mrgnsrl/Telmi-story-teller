@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <dirent.h>
 #include "system/display.h"
 #include "utils/str.h"
@@ -140,6 +141,21 @@ void stories_episodeTitle_draw(void) {
     // one line, shortened with "…" (the pill's 8 px margins on each side included)
     video_fitText(title, fontBold24, 640 - 2 * 15 - 16, text, sizeof(text));
     video_drawPill(text, fontBold24, 15, 480 - 15 - video_pillHeight(fontBold24));
+}
+
+// Name read aloud for the picture shown. Packs of a podcast made by Telmi Sync carry short names: the podcast
+// folder reads the podcast ("series.mp3"), a pack inside it its season only ("season.mp3": "Saison 2" rather than
+// "Les Odyssées, Saison 2"). title.mp3 elsewhere (favorites, resume, a pack alone) and for older packs.
+const char *stories_titleSound(const char *storyPath) {
+    char path[STR_MAX];
+    const char *file = library_currentIsFolder() ? "series.mp3" : (library_inFolder() ? "season.mp3" : NULL);
+    if (file != NULL) {
+        snprintf(path, sizeof(path), "%s%s", storyPath, file);
+        if (access(path, F_OK) == 0) {
+            return file;
+        }
+    }
+    return "title.mp3";
 }
 
 // Nothing to show: no story at all, or an empty view ("Reprendre" without last story nor favorites)
@@ -1200,7 +1216,7 @@ void stories_title(void) {
 
     char story_path[STR_MAX];
     sprintf(story_path, "%s%s/", STORIES_RESOURCES, storiesList[storyIndex]);
-    audio_play(story_path, "title.mp3", storyTime, false);
+    audio_play(story_path, stories_titleSound(story_path), storyTime, false);
     callback_stories_audio_hook = NULL;
 
     storyScreenEnabled = true;

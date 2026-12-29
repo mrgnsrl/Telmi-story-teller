@@ -67,16 +67,6 @@ def sleep():
         d.line([(u(12.5),u(2)),(u(17),u(2)),(u(12.5),u(7)),(u(17),u(7))],fill=GREY,width=int(u(1.6)))
     return icon(18,20,draw)
 
-def limit():
-    """Hourglass: listening time left today."""
-    def draw(d, u):
-        d.line([u(2),u(2),u(14),u(2)],fill=GREY,width=int(u(2.2)))
-        d.line([u(2),u(18),u(14),u(18)],fill=GREY,width=int(u(2.2)))
-        d.line([(u(3.5),u(2.5)),(u(8),u(10)),(u(3.5),u(17.5))],fill=GREY,width=int(u(2)))
-        d.line([(u(12.5),u(2.5)),(u(8),u(10)),(u(12.5),u(17.5))],fill=GREY,width=int(u(2)))
-        d.polygon([(u(5.5),u(16.5)),(u(10.5),u(16.5)),(u(8),u(13))],fill=GREY)
-    return icon(16,20,draw)
-
 def headphones(on):
     def draw(d, u):
         col = GREY if on else DIM
@@ -98,7 +88,6 @@ def main():
         'statusConsole.png': console(),
         'statusReceiving.png': receiving(),
         'statusSleep.png': sleep(),
-        'statusLimit.png': limit(),
         'statusHeadphones0.png': headphones(False),
         'statusHeadphones1.png': headphones(True),
     }

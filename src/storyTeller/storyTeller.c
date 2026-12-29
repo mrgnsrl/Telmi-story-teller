@@ -76,7 +76,6 @@ int main(int argc, char *argv[]) {
     care_init();
     headphone_init();
     video_statusSleepSeconds = sleeptimer_secondsLeft;
-    video_statusLimitSeconds = stats_dailyLimitRemaining;
     video_statusHeadphones = headphone_isPlugged;
     settings_setVolume(parameters_getAudioVolumeStartup(), true);
     settings_setBrightness(parameters_getScreenBrightnessStartup(), true, false);
@@ -142,11 +141,6 @@ int main(int argc, char *argv[]) {
             int lockReason = 0;
             if (parameters_isRemoteLocked()) {
                 lockReason = LOCK_REASON_REMOTE;
-            } else if (!app_isNightLight() && parameters_isLocked()) {
-                lockReason = LOCK_REASON_HOURS;
-                parameters_lockUntil(video_lockUntil, sizeof(video_lockUntil));
-            } else if (!app_isNightLight() && care_isLimitLocked()) {
-                lockReason = LOCK_REASON_LIMIT;
             }
             if (lockReason != video_lockReason) {
                 video_lockReason = lockReason;
@@ -427,6 +421,9 @@ int main(int argc, char *argv[]) {
     }
 
 exit_loop:
+    if (sleeptimer_isNightOver()) {
+        stories_nightMode_reset(); // night over: the next start shows the stories, not the same playlist again
+    }
     app_save();
     stats_save();
     if (batteryEmpty) {

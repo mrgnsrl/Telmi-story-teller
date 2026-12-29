@@ -15,6 +15,7 @@
 #include "./app_autosleep.h"
 #include "./app_lock.h"
 #include "./app_parameters.h"
+#include "./app_sleeptimer.h"
 #include "./sdl_helper.h"
 #include "./array_helper.h"
 #include "./time_helper.h"
@@ -352,6 +353,7 @@ void stories_loadCurrentSession() {
 
 void stories_nightMode_reset(void) {
     storiesNightModeEnabled = false;
+    sleeptimer_setNightMode(false);
     storiesNightModePlaying = false;
     storyShowTimeline = false;
     storiesNightModeIndex = 0;
@@ -371,13 +373,18 @@ int stories_nightMode_count(void) {
 
 void stories_nightMode_screenDisplayCount(void) {
     char writePlaylist[STR_MAX];
-    sprintf(writePlaylist, "%i", stories_nightMode_count());
+    if (parameters_getNightModeEpisodes() < MAX_STORIES_NIGHT_MODE) {
+        sprintf(writePlaylist, "%i/%i", stories_nightMode_count(), parameters_getNightModeEpisodes());
+    } else {
+        sprintf(writePlaylist, "%i", stories_nightMode_count());
+    }
     video_screenAddImage(SYSTEM_RESOURCES, "storytellerNightModeCounter.png", 33, 2, 64);
     video_screenWriteFont(writePlaylist, fontBold20, colorPurple, 74, 1, SDL_ALIGN_CENTER);
 }
 
 bool stories_nightMode_isFull(void) {
-    return storiesNightModePlaylist[MAX_STORIES_NIGHT_MODE - 1][0] != '\0';
+    // as many episodes as the parents allow (nightModeEpisodes, 16 at most)
+    return stories_nightMode_count() >= parameters_getNightModeEpisodes();
 }
 
 bool stories_nightMode_isPlaylistableAudio(void) {
@@ -406,6 +413,7 @@ void stories_nightMode_resume(void) {
     storiesNightModePlaying = true;
     storyShowTimeline = !parameters_getStoryDisableTimeline();
     storiesNightModeCurrentAudio[0] = '\0';
+    sleeptimer_setNightMode(true); // nightModeMinutes counts from here
     stories_nightMode_play();
 }
 
@@ -425,6 +433,7 @@ void stories_nightMode_next(void) {
         storiesNightModePlaying = false;
         storyShowTimeline = false;
         callback_stories_audio_hook = NULL;
+        sleeptimer_setNightMode(false);
         autosleep_unlock(5, 5);
     }
 }

@@ -49,7 +49,7 @@ Cœur du projet. Lecture d'histoires exportées depuis Telmi Sync.
 
 **Features** :
 - Inventaire avec conditions (`stories_inventory_*`)
-- Mode nuit : playlist de 16 histoires audio jouées en boucle, écran éteint
+- Mode nuit : playlist de 16 histoires audio au plus (`nightModeEpisodes`), écran éteint, durée limitable (`nightModeMinutes`)
 - Sauvegarde de session : `/mnt/SDCARD/Saves/.storytellerState`
 - Sauvegarde par histoire : `/mnt/SDCARD/Saves/Stories/<nomHistoire>`
 - Timeline (barre de progression) avec pause/play, rewind ±10s
@@ -180,6 +180,8 @@ Lecteur MP3 avec mode "player" et mode "albums".
 | `musicInactivityTime` | 3600s | Inactivité musique |
 | `storyDisplayTiles` | false | Mode carrousel (remplace la grille 3x3) |
 | `storyDisableNightMode` | false | Désactiver mode nuit |
+| `nightModeEpisodes` | 16 | Épisodes de la liste du mode nuit (1 à 16) |
+| `nightModeMinutes` | 0 | Minutes d'écoute avant la fin du mode nuit (0 = pas de limite) |
 | `storyDisableTimeline` | false | Désactiver timeline |
 | `musicDisableRepeatModes` | false | Désactiver modes repeat |
 

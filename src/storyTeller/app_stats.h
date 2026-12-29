@@ -31,6 +31,9 @@ static time_t app_stats_lastTick = 0;
 static time_t app_stats_lastSave = 0;
 static bool app_stats_dirty = false;
 
+// Created by telmiRemote when Telmi Sync sets the clock: dates of the statistics are only kept with it.
+#define APP_PARAMETERS_TIME_SYNCED_PATH "/tmp/.telmiTimeSynced"
+
 static bool stats_clockTrusted(void) {
     struct stat st;
     return stat(APP_PARAMETERS_TIME_SYNCED_PATH, &st) == 0;
@@ -151,32 +154,6 @@ void stats_tick(bool playing, const char *storyDir) {
         app_stats_lastSave = now;
         stats_save();
     }
-}
-
-// Seconds listened today (0 without a trusted clock).
-static double stats_todaySeconds(void) {
-    if (app_stats == NULL || !stats_clockTrusted()) {
-        return 0;
-    }
-    char today[16];
-    stats_todayKey(today, sizeof(today));
-    cJSON *seconds = cJSON_GetObjectItem(cJSON_GetObjectItem(app_stats, "days"), today);
-    return cJSON_IsNumber(seconds) ? seconds->valuedouble : 0;
-}
-
-// Seconds of listening left today, or -1 when there is no limit (or no trusted clock).
-int stats_dailyLimitRemaining(void) {
-    int limit = parameters_getDailyLimitMinutes();
-    if (limit <= 0 || app_stats == NULL || !stats_clockTrusted()) {
-        return -1;
-    }
-    double left = (double) limit * 60.0 - stats_todaySeconds();
-    return left > 0 ? (int) left : 0;
-}
-
-// True when today's listening time reached the daily limit (only with a trusted clock).
-bool stats_isDailyLimitReached(void) {
-    return stats_dailyLimitRemaining() == 0;
 }
 
 #endif // STORYTELLER_APP_STATS__

@@ -238,7 +238,6 @@ int video_pillHeight(TTF_Font *font) {
 
 // Set by the main program (the modules come after this file): -1 = nothing to show.
 static int (*video_statusSleepSeconds)(void) = NULL;  // sleep timer
-static int (*video_statusLimitSeconds)(void) = NULL;  // listening time left today
 static bool (*video_statusHeadphones)(void) = NULL;   // headphones plugged in
 
 typedef struct {
@@ -246,12 +245,10 @@ typedef struct {
     bool charging;
     bool receiving;
     int sleepMinutes;
-    int limitMinutes;
     int volume;      // 0 = muted, 1 to 3 waves
     bool headphones;
     int wifi;
     char name[CONSOLE_NAME_MAX + 8];
-    char clock[8];
 } VideoStatus;
 
 static VideoStatus video_statusShown;
@@ -328,17 +325,10 @@ static void video_statusRead(VideoStatus *st) {
     st->charging = stat(STATUS_CHARGING_FLAG, &fs) == 0;
     st->receiving = stat(STATUS_RECEIVING_FLAG, &fs) == 0 && time(NULL) - fs.st_mtime < STATUS_RECEIVING_SECONDS && time(NULL) >= fs.st_mtime;
     st->sleepMinutes = video_secondsToMinutes(video_statusSleepSeconds != NULL ? video_statusSleepSeconds() : -1);
-    st->limitMinutes = video_secondsToMinutes(video_statusLimitSeconds != NULL ? video_statusLimitSeconds() : -1);
     st->volume = video_volumeLevel();
     st->headphones = video_statusHeadphones != NULL && video_statusHeadphones();
     st->wifi = video_wifiState();
     snprintf(st->name, sizeof(st->name), "%s", video_getConsoleName());
-    if (parameters_clockTrusted()) {
-        time_t now = time(NULL);
-        struct tm local;
-        localtime_r(&now, &local);
-        strftime(st->clock, sizeof(st->clock), "%H:%M", &local);
-    }
 }
 
 // True when the status shown is out of date (a minute passed, Wi-Fi connected...): the main loop redraws then.
@@ -379,12 +369,10 @@ static void video_formatMinutes(int minutes, char *out, size_t size) {
 #define STATUS_ITEM_CHARGING 0
 #define STATUS_ITEM_RECEIVING 1
 #define STATUS_ITEM_SLEEP 2
-#define STATUS_ITEM_LIMIT 3
-#define STATUS_ITEM_VOLUME 4
-#define STATUS_ITEM_NAME 5
-#define STATUS_ITEM_WIFI 6
-#define STATUS_ITEM_CLOCK 7
-#define STATUS_ITEMS 8
+#define STATUS_ITEM_VOLUME 3
+#define STATUS_ITEM_NAME 4
+#define STATUS_ITEM_WIFI 5
+#define STATUS_ITEMS 6
 
 void video_showStatus(void) {
     VideoStatus st;
@@ -410,23 +398,18 @@ void video_showStatus(void) {
     video_statusText(percent, colorBattery, 555 - video_textWidth(percent, fontRegular16) / 2, 2);
 
     // what each item needs (0 = nothing to show), by priority
-    char sleepText[16] = "", limitText[16] = "";
+    char sleepText[16] = "";
     if (st.sleepMinutes > 0) {
         video_formatMinutes(st.sleepMinutes, sleepText, sizeof(sleepText));
-    }
-    if (st.limitMinutes > 0) {
-        video_formatMinutes(st.limitMinutes, limitText, sizeof(limitText));
     }
     int nameFull = video_textWidth(st.name, fontRegular16);
     int need[STATUS_ITEMS] = {0};
     need[STATUS_ITEM_CHARGING] = st.charging ? 13 + 4 : 0;
     need[STATUS_ITEM_RECEIVING] = st.receiving ? 22 + 8 : 0;
     need[STATUS_ITEM_SLEEP] = sleepText[0] ? 18 + 3 + video_textWidth(sleepText, fontRegular16) + 10 : 0;
-    need[STATUS_ITEM_LIMIT] = limitText[0] ? 16 + 3 + video_textWidth(limitText, fontRegular16) + 10 : 0;
     need[STATUS_ITEM_VOLUME] = 22 + 8;
     need[STATUS_ITEM_NAME] = nameFull > 0 ? 14 + 4 + (nameFull < 40 ? nameFull : 40) + 10 : 0;
     need[STATUS_ITEM_WIFI] = st.wifi != STATUS_WIFI_NONE ? 22 + 10 : 0;
-    need[STATUS_ITEM_CLOCK] = st.clock[0] ? video_textWidth(st.clock, fontRegular16) + 12 : 0;
 
     bool shown[STATUS_ITEMS] = {false};
     int room = STATUS_RIGHT - STATUS_LEFT;
@@ -488,23 +471,12 @@ void video_showStatus(void) {
         video_statusImage("statusSleep.png", x);
         x -= 10;
     }
-    if (shown[STATUS_ITEM_LIMIT]) {
-        x -= video_textWidth(limitText, fontRegular16);
-        video_statusText(limitText, st.limitMinutes <= 5 ? colorOrange : colorWhite60, x, 2);
-        x -= 3 + 16;
-        video_statusImage("statusLimit.png", x);
-        x -= 10;
-    }
     if (shown[STATUS_ITEM_NAME] && nameWidth > 0) {
         x -= nameWidth;
         video_statusText(name, colorWhite60, x, 2);
         x -= 4 + 14;
         video_statusImage("statusConsole.png", x);
         x -= 10;
-    }
-    if (shown[STATUS_ITEM_CLOCK]) {
-        x -= video_textWidth(st.clock, fontRegular16);
-        video_statusText(st.clock, colorWhite, x, 2);
     }
 }
 
@@ -569,11 +541,8 @@ void video_showAppLock(void) {
 
 // Set by the main loop: why the console is locked (0 = not locked)
 #define LOCK_REASON_REMOTE 1 // parents, from Telmi Sync
-#define LOCK_REASON_HOURS 2  // lock hours (bedtime)
-#define LOCK_REASON_LIMIT 3  // daily listening limit reached
 static bool video_remoteLocked = false;
 static int video_lockReason = 0;
-static char video_lockUntil[16] = {'\0'}; // "7:30", end of the lock hours
 
 // Short message at the bottom of the screen (battery, time left...), until video_messageEnd (get_time()).
 static char video_message[96] = {'\0'};
@@ -616,32 +585,6 @@ static void video_screenText(const char *text, TTF_Font *font, SDL_Color color, 
 
 void video_showRemoteLock(void) {
     if (!video_remoteLocked) {
-        return;
-    }
-    SDL_Color amber = {201, 138, 0}, dim = {167, 150, 196};
-    if (video_lockReason == LOCK_REASON_HOURS || video_lockReason == LOCK_REASON_LIMIT) {
-        // calm night screen: a moon, no red padlock
-        SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 18, 8, 33));
-        char imagePath[STR_MAX * 2];
-        sprintf(imagePath, "%s%s", SYSTEM_RESOURCES, "storytellerMoon.png");
-        SDL_Surface *moon = video_loadAndCacheImage(imagePath);
-        if (moon != NULL) {
-            SDL_BlitScaled(moon, NULL, screen, &(SDL_Rect) {245, 70, 150, 150});
-        }
-        if (video_lockReason == LOCK_REASON_HOURS) {
-            video_screenText("C'est l'heure de dormir", fontBold24, (SDL_Color) {224, 214, 238}, 250);
-            if (video_lockUntil[0] != '\0') {
-                char line[64];
-                snprintf(line, sizeof(line), "Le dragon se réveille à %s", video_lockUntil);
-                video_screenText(line, fontRegular20, amber, 292);
-            }
-            video_screenText("Bonne nuit", fontRegular18, dim, 340);
-            video_screenText("A : la veilleuse", fontRegular16, dim, 440);
-        } else {
-            video_screenText("Le dragon se repose", fontBold24, (SDL_Color) {224, 214, 238}, 250);
-            video_screenText("Fini pour aujourd'hui, à demain !", fontRegular20, amber, 292);
-            video_screenText("A : la veilleuse", fontRegular16, dim, 440);
-        }
         return;
     }
     SDL_FillRect(screen, NULL, SDL_MapRGB(screen->format, 37, 16, 58));

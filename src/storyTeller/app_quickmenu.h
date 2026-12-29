@@ -58,6 +58,7 @@ static int quickmenuSettingFirst = 0;
 #define QM_CHOICE 3    // index in the labels
 #define QM_BOOL 4      // stored true / false
 #define QM_BOOL_NOT 5  // stored as "disable..." : shown the other way round
+#define QM_COUNT 6      // a number of episodes
 #define QM_MAX_VALUES 10
 
 typedef struct {
@@ -75,12 +76,13 @@ static const QuickSetting quickSettings[] = {
     {"Luminosité maximum", "screenBrightnessMax", QM_FRACTION, 9, {0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0}},
     {"Minuterie de sommeil", "sleepTimerMinutes", QM_MINUTES, 8, {0, 10, 15, 20, 30, 45, 60, 90}},
     {"Durée de la veilleuse", "nightLightMinutes", QM_MINUTES, 8, {10, 15, 20, 30, 45, 60, 90, 120}},
-    {"Limite par jour", "dailyLimitMinutes", QM_MINUTES, 9, {0, 15, 30, 45, 60, 90, 120, 180, 240}},
     {"Extinction de l'écran", "screenOnInactivityTime", QM_SECONDS, 6, {30, 60, 120, 180, 300, 600}},
     {"Son du haut-parleur", "speakerProfile", QM_CHOICE, 5, {0, 1, 2, 3, 4}, {"original", "adouci", "très adouci", "grand HP", "grand HP + basses"}},
-    {"Wi-Fi automatique", "wifiMode", QM_CHOICE, 4, {3, 1, 2, 0}, {"à la demande", "en charge", "horaires", "toujours"}},
+    {"Wi-Fi automatique", "wifiMode", QM_CHOICE, 3, {3, 1, 0}, {"à la demande", "en charge", "toujours"}},
     {"Affichage des histoires", "storyDisplayTiles", QM_CHOICE, 2, {0, 1}, {"grille", "carrousel"}},
     {"Mode nuit", "storyDisableNightMode", QM_BOOL_NOT, 2, {0, 1}},
+    {"Mode nuit : épisodes", "nightModeEpisodes", QM_COUNT, 8, {1, 2, 3, 4, 5, 6, 8, 16}},
+    {"Mode nuit : durée", "nightModeMinutes", QM_MINUTES, 9, {0, 15, 20, 30, 45, 60, 90, 120, 180}},
     {"Barre de progression", "storyDisableTimeline", QM_BOOL_NOT, 2, {0, 1}},
     {"Répétition (musique)", "musicDisableRepeatModes", QM_BOOL_NOT, 2, {0, 1}},
 };
@@ -89,22 +91,22 @@ static const QuickSetting quickSettings[] = {
 
 // Current value of a setting, as stored.
 static double quicksetting_current(int i) {
-    switch (i) {
-        case 0: return app_parameters_audioVolumeMax;
-        case 1: return app_parameters_audioVolumeStartup;
-        case 2: return app_parameters_screenBrightnessMax;
-        case 3: return app_parameters_sleepTimerMinutes;
-        case 4: return app_parameters_nightLightMinutes;
-        case 5: return app_parameters_dailyLimitMinutes[0];
-        case 6: return app_parameters_screenOnInactivityTime;
-        case 7: return app_parameters_speakerProfile;
-        case 8: return app_parameters_wifiMode;
-        case 9: return app_parameters_storyDisplayTiles ? 1 : 0;
-        case 10: return app_parameters_storyDisableNightMode ? 1 : 0;
-        case 11: return app_parameters_storyDisableTimeline ? 1 : 0;
-        case 12: return app_parameters_musicDisableRepeatModes ? 1 : 0;
-        default: return 0;
-    }
+    const char *key = quickSettings[i].key;
+    if (strcmp(key, "audioVolumeMax") == 0) return app_parameters_audioVolumeMax;
+    if (strcmp(key, "audioVolumeStartup") == 0) return app_parameters_audioVolumeStartup;
+    if (strcmp(key, "screenBrightnessMax") == 0) return app_parameters_screenBrightnessMax;
+    if (strcmp(key, "sleepTimerMinutes") == 0) return app_parameters_sleepTimerMinutes;
+    if (strcmp(key, "nightLightMinutes") == 0) return app_parameters_nightLightMinutes;
+    if (strcmp(key, "screenOnInactivityTime") == 0) return app_parameters_screenOnInactivityTime;
+    if (strcmp(key, "speakerProfile") == 0) return app_parameters_speakerProfile;
+    if (strcmp(key, "wifiMode") == 0) return app_parameters_wifiMode;
+    if (strcmp(key, "storyDisplayTiles") == 0) return app_parameters_storyDisplayTiles ? 1 : 0;
+    if (strcmp(key, "storyDisableNightMode") == 0) return app_parameters_storyDisableNightMode ? 1 : 0;
+    if (strcmp(key, "nightModeEpisodes") == 0) return app_parameters_nightModeEpisodes;
+    if (strcmp(key, "nightModeMinutes") == 0) return app_parameters_nightModeMinutes;
+    if (strcmp(key, "storyDisableTimeline") == 0) return app_parameters_storyDisableTimeline ? 1 : 0;
+    if (strcmp(key, "musicDisableRepeatModes") == 0) return app_parameters_musicDisableRepeatModes ? 1 : 0;
+    return 0;
 }
 
 // Position of the current value in the allowed list (nearest one).
@@ -129,7 +131,7 @@ static void quicksetting_text(int i, char *out, size_t size) {
             break;
         case QM_MINUTES:
             if (v <= 0) {
-                snprintf(out, size, "%s", i == 5 ? "aucune" : "désactivée");
+                snprintf(out, size, "%s", strcmp(q->key, "nightModeMinutes") == 0 ? "sans limite" : "désactivée");
             } else if (v >= 60 && (int) v % 60 == 0) {
                 snprintf(out, size, "%d h", (int) v / 60);
             } else if (v > 60) {
@@ -143,6 +145,13 @@ static void quicksetting_text(int i, char *out, size_t size) {
                 snprintf(out, size, "%d s", (int) v);
             } else {
                 snprintf(out, size, "%d min", (int) v / 60);
+            }
+            break;
+        case QM_COUNT:
+            if ((int) v >= NIGHT_MODE_EPISODES_MAX) {
+                snprintf(out, size, "%d (maximum)", (int) v);
+            } else {
+                snprintf(out, size, "%d", (int) v);
             }
             break;
         case QM_CHOICE:
@@ -166,7 +175,7 @@ static void quicksetting_change(int i, int step) {
         return; // numbers stop at both ends
     }
     double v = q->values[k];
-    parameters_set(q->key, v, q->kind == QM_BOOL || q->kind == QM_BOOL_NOT || i == 9);
+    parameters_set(q->key, v, q->kind == QM_BOOL || q->kind == QM_BOOL_NOT || strcmp(q->key, "storyDisplayTiles") == 0);
     // apply what is not read again at each use
     autosleep_setTimes(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
     audio_setSpeakerProfile(parameters_getSpeakerProfile());

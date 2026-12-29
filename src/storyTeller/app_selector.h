@@ -194,6 +194,11 @@ void app_refreshScreen(void) {
     autosleep_unlock(parameters_getScreenOnInactivityTime(), parameters_getScreenOffInactivityTime());
 }
 
+// True while the music player is open (its listening limit applies).
+bool app_isMusicOpened(void) {
+    return appOpened && appIndex == APP_MUSIC;
+}
+
 void app_update(void) {
     if (appOpened) {
         switch (appIndex) {

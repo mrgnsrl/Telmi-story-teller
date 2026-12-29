@@ -48,15 +48,17 @@ puis compresse et limite le signal pour qu'il ne sature jamais. Il s'applique au
 Pas de règle à l'heure (couvre-feu, horaires calmes, week-end et vacances, limite par jour) : la console n'a pas
 d'horloge et ne connaît l'heure que lorsque Telmi Sync la lui donne en Wi-Fi.
 
-## Mode nuit
+## Limites d'écoute
 
-Le mode nuit joue une liste d'épisodes choisis par l'enfant, écran éteint.
+Après un temps d'écoute (les pauses ne comptent pas), le son baisse doucement en 20 s puis la console s'éteint.
+N'importe quel bouton remet le compteur à zéro : quelqu'un d'éveillé utilise la console.
 
-- `nightModeEpisodes` (1 à 16, 16 par défaut) : nombre d'épisodes de la liste. Le compteur affiche alors « 2/5 » ;
-  la lecture démarre dès que la liste est pleine (ou avec Pause/Play).
-- `nightModeMinutes` (0 = pas de limite) : minutes d'écoute avant la fin. Comptées depuis le début de la liste (un
-  bouton ne les remet pas à zéro), puis le son baisse doucement en 20 s et la console s'éteint. Au démarrage suivant,
-  la liste n'est pas reprise. La minuterie de sommeil (`sleepTimerMinutes`) reste valable : la première arrivée gagne.
+- `sleepTimerMinutes` : partout (0 = désactivée) ;
+- `nightModeMinutes` : pendant la lecture de la liste du mode nuit (0 = pas de limite). Au démarrage suivant, la
+  liste n'est pas reprise ;
+- `musicMinutes` : dans le lecteur de musique (0 = pas de limite).
+
+La première limite atteinte l'emporte. `musicInactivityTime` (extinction sans bouton pendant la musique) reste à côté.
 
 ## Voix de la console
 

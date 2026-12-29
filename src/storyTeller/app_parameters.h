@@ -25,11 +25,10 @@ static bool app_parameters_remoteLock = false;
 // No mode by the hour: the console only knows the time when Telmi Sync gave it over Wi-Fi (2, the former
 // "during some hours", is read as 3).
 static int app_parameters_wifiMode = 3;
-// Night mode (playlist played with the screen off): at most this many episodes (1 to 16), and stopped after this
-// many minutes of listening (0 = no time limit; the console then fades out and goes to sleep)
-#define NIGHT_MODE_EPISODES_MAX 16
-static int app_parameters_nightModeEpisodes = NIGHT_MODE_EPISODES_MAX;
+// Minutes of listening before the console fades out and goes to sleep (0 = no limit), in the night mode and in the
+// music player; a button restarts the count (app_sleeptimer.h)
 static int app_parameters_nightModeMinutes = 0;
+static int app_parameters_musicMinutes = 0;
 // Night light: sounds and dim light, stopped after this many minutes
 static int app_parameters_nightLightMinutes = 30;
 // code asked before the settings page of the START + SELECT menu, 4 digits; -1 = no code
@@ -122,14 +121,14 @@ int parameters_getMusicInactivityTime() {
     return app_parameters_musicInactivityTime;
 }
 
-// Episodes a night mode playlist holds (1 to 16).
-int parameters_getNightModeEpisodes(void) {
-    return app_parameters_nightModeEpisodes;
-}
-
 // Minutes of listening before the night mode stops (0 = no limit).
 int parameters_getNightModeMinutes(void) {
     return app_parameters_nightModeMinutes;
+}
+
+// Minutes of listening before the music stops (0 = no limit).
+int parameters_getMusicMinutes(void) {
+    return app_parameters_musicMinutes;
 }
 
 int parameters_getSpeakerProfile() {
@@ -185,15 +184,15 @@ void parameters_init(void) {
         if (app_parameters_wifiMode < 0 || app_parameters_wifiMode > 3 || app_parameters_wifiMode == 2) {
             app_parameters_wifiMode = 3; // 2: the former Wi-Fi hours
         }
-        app_parameters_nightModeEpisodes = NIGHT_MODE_EPISODES_MAX;
-        json_getInt(parameters, "nightModeEpisodes", &app_parameters_nightModeEpisodes);
-        if (app_parameters_nightModeEpisodes < 1 || app_parameters_nightModeEpisodes > NIGHT_MODE_EPISODES_MAX) {
-            app_parameters_nightModeEpisodes = NIGHT_MODE_EPISODES_MAX;
-        }
         app_parameters_nightModeMinutes = 0;
         json_getInt(parameters, "nightModeMinutes", &app_parameters_nightModeMinutes);
         if (app_parameters_nightModeMinutes < 0 || app_parameters_nightModeMinutes > 720) {
             app_parameters_nightModeMinutes = 0;
+        }
+        app_parameters_musicMinutes = 0;
+        json_getInt(parameters, "musicMinutes", &app_parameters_musicMinutes);
+        if (app_parameters_musicMinutes < 0 || app_parameters_musicMinutes > 720) {
+            app_parameters_musicMinutes = 0;
         }
         app_parameters_settingsCode = 6927;
         json_getInt(parameters, "settingsCode", &app_parameters_settingsCode);

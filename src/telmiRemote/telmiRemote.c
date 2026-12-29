@@ -516,9 +516,9 @@ static const ParamSpec PARAM_SPECS[] = {
     {"speakerProfile", P_INT, 0, 4},
     {"remoteLock", P_BOOL, 0, 1},
     {"wifiMode", P_INT, 0, 3},
-    /* night mode: episodes of the playlist (1 to 16), minutes of listening before it stops (0 = no limit) */
-    {"nightModeEpisodes", P_INT, 1, 16},
+    /* minutes of listening before the console goes to sleep (0 = no limit), in the night mode / the music */
     {"nightModeMinutes", P_INT, 0, 720},
+    {"musicMinutes", P_INT, 0, 720},
     {"nightLightMinutes", P_INT, 5, 240},
     {"settingsCode", P_INT, -1, 9999}, /* code of the settings page on the console, -1 = none */
     {"storyDisplayTiles", P_BOOL, 0, 1},
@@ -783,7 +783,7 @@ static void handleInfo(int fd) {
     }
     struct stat st;
     cJSON *obj = cJSON_CreateObject();
-    cJSON_AddNumberToObject(obj, "telmiRemote", 6); /* 4: PUT /api/move, 5: GET /api/files, 6: night mode limits */
+    cJSON_AddNumberToObject(obj, "telmiRemote", 6); /* 4: PUT /api/move, 5: GET /api/files, 6: night mode and music limits */
     cJSON_AddStringToObject(obj, "id", consoleId);
     cJSON_AddBoolToObject(obj, "pairing", true);
     cJSON_AddStringToObject(obj, "nonce", nonceIssue());

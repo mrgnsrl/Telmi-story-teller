@@ -373,18 +373,13 @@ int stories_nightMode_count(void) {
 
 void stories_nightMode_screenDisplayCount(void) {
     char writePlaylist[STR_MAX];
-    if (parameters_getNightModeEpisodes() < MAX_STORIES_NIGHT_MODE) {
-        sprintf(writePlaylist, "%i/%i", stories_nightMode_count(), parameters_getNightModeEpisodes());
-    } else {
-        sprintf(writePlaylist, "%i", stories_nightMode_count());
-    }
+    sprintf(writePlaylist, "%i", stories_nightMode_count());
     video_screenAddImage(SYSTEM_RESOURCES, "storytellerNightModeCounter.png", 33, 2, 64);
     video_screenWriteFont(writePlaylist, fontBold20, colorPurple, 74, 1, SDL_ALIGN_CENTER);
 }
 
 bool stories_nightMode_isFull(void) {
-    // as many episodes as the parents allow (nightModeEpisodes, 16 at most)
-    return stories_nightMode_count() >= parameters_getNightModeEpisodes();
+    return storiesNightModePlaylist[MAX_STORIES_NIGHT_MODE - 1][0] != '\0';
 }
 
 bool stories_nightMode_isPlaylistableAudio(void) {

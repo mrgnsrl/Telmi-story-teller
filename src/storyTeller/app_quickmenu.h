@@ -58,7 +58,6 @@ static int quickmenuSettingFirst = 0;
 #define QM_CHOICE 3    // index in the labels
 #define QM_BOOL 4      // stored true / false
 #define QM_BOOL_NOT 5  // stored as "disable..." : shown the other way round
-#define QM_COUNT 6      // a number of episodes
 #define QM_MAX_VALUES 10
 
 typedef struct {
@@ -81,8 +80,8 @@ static const QuickSetting quickSettings[] = {
     {"Wi-Fi automatique", "wifiMode", QM_CHOICE, 3, {3, 1, 0}, {"à la demande", "en charge", "toujours"}},
     {"Affichage des histoires", "storyDisplayTiles", QM_CHOICE, 2, {0, 1}, {"grille", "carrousel"}},
     {"Mode nuit", "storyDisableNightMode", QM_BOOL_NOT, 2, {0, 1}},
-    {"Mode nuit : épisodes", "nightModeEpisodes", QM_COUNT, 8, {1, 2, 3, 4, 5, 6, 8, 16}},
     {"Mode nuit : durée", "nightModeMinutes", QM_MINUTES, 9, {0, 15, 20, 30, 45, 60, 90, 120, 180}},
+    {"Musique : durée", "musicMinutes", QM_MINUTES, 9, {0, 15, 20, 30, 45, 60, 90, 120, 180}},
     {"Barre de progression", "storyDisableTimeline", QM_BOOL_NOT, 2, {0, 1}},
     {"Répétition (musique)", "musicDisableRepeatModes", QM_BOOL_NOT, 2, {0, 1}},
 };
@@ -102,7 +101,7 @@ static double quicksetting_current(int i) {
     if (strcmp(key, "wifiMode") == 0) return app_parameters_wifiMode;
     if (strcmp(key, "storyDisplayTiles") == 0) return app_parameters_storyDisplayTiles ? 1 : 0;
     if (strcmp(key, "storyDisableNightMode") == 0) return app_parameters_storyDisableNightMode ? 1 : 0;
-    if (strcmp(key, "nightModeEpisodes") == 0) return app_parameters_nightModeEpisodes;
+    if (strcmp(key, "musicMinutes") == 0) return app_parameters_musicMinutes;
     if (strcmp(key, "nightModeMinutes") == 0) return app_parameters_nightModeMinutes;
     if (strcmp(key, "storyDisableTimeline") == 0) return app_parameters_storyDisableTimeline ? 1 : 0;
     if (strcmp(key, "musicDisableRepeatModes") == 0) return app_parameters_musicDisableRepeatModes ? 1 : 0;
@@ -131,7 +130,7 @@ static void quicksetting_text(int i, char *out, size_t size) {
             break;
         case QM_MINUTES:
             if (v <= 0) {
-                snprintf(out, size, "%s", strcmp(q->key, "nightModeMinutes") == 0 ? "sans limite" : "désactivée");
+                snprintf(out, size, "%s", (strcmp(q->key, "nightModeMinutes") == 0 || strcmp(q->key, "musicMinutes") == 0) ? "sans limite" : "désactivée");
             } else if (v >= 60 && (int) v % 60 == 0) {
                 snprintf(out, size, "%d h", (int) v / 60);
             } else if (v > 60) {
@@ -145,13 +144,6 @@ static void quicksetting_text(int i, char *out, size_t size) {
                 snprintf(out, size, "%d s", (int) v);
             } else {
                 snprintf(out, size, "%d min", (int) v / 60);
-            }
-            break;
-        case QM_COUNT:
-            if ((int) v >= NIGHT_MODE_EPISODES_MAX) {
-                snprintf(out, size, "%d (maximum)", (int) v);
-            } else {
-                snprintf(out, size, "%d", (int) v);
             }
             break;
         case QM_CHOICE:

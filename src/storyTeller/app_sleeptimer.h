@@ -7,8 +7,9 @@
 #include "./app_parameters.h"
 #include "./mp3_reader.h"
 
-// Listening limits: after so many minutes of actual playback (pauses don't count) the volume fades out over
-// SLEEPTIMER_FADE_SECONDS, then the console shuts down (the main loop exits: app_save() keeps the position, so the
+// Listening limits: after so many minutes of actual playback (pauses don't count) the volume goes down over
+// SLEEPTIMER_FADE_SECONDS, stays low for SLEEPTIMER_HOLD_SECONDS more (a button still restarts the count and the
+// sound comes back), then the console shuts down (the main loop exits: app_save() keeps the position, so the
 // story resumes at next start).
 //  - sleepTimerMinutes: everywhere;
 //  - nightModeMinutes: while the night mode plays its playlist (the playlist is then not resumed at next start);
@@ -16,6 +17,8 @@
 // The first limit reached wins. Any button restarts the count: someone awake is using the console.
 
 #define SLEEPTIMER_FADE_SECONDS 20.0
+#define SLEEPTIMER_HOLD_SECONDS 20.0
+#define SLEEPTIMER_LOW_GAIN 0.15f // volume kept while low (fraction of the normal volume)
 
 static double app_sleeptimer_played = 0.0;
 static double app_sleeptimer_lastTick = -1.0;
@@ -113,13 +116,17 @@ bool sleeptimer_update(void) {
     }
 
     app_sleeptimer_fading = true;
-    double progress = over / SLEEPTIMER_FADE_SECONDS;
-    if (progress >= 1.0) {
+    if (over >= SLEEPTIMER_FADE_SECONDS + SLEEPTIMER_HOLD_SECONDS) {
         audio_setFadeGain(0.0f);
         app_sleeptimer_nightOver = app_sleeptimer_night;
         return true;
     }
-    audio_setFadeGain((float) (1.0 - progress));
+    if (over >= SLEEPTIMER_FADE_SECONDS) {
+        audio_setFadeGain(SLEEPTIMER_LOW_GAIN); // low, then off
+        return false;
+    }
+    double progress = over / SLEEPTIMER_FADE_SECONDS;
+    audio_setFadeGain((float) (1.0 - (1.0 - SLEEPTIMER_LOW_GAIN) * progress));
     return false;
 }
 

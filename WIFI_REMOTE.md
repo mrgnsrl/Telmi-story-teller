@@ -50,7 +50,8 @@ d'horloge et ne connaît l'heure que lorsque Telmi Sync la lui donne en Wi-Fi.
 
 ## Limites d'écoute
 
-Après un temps d'écoute (les pauses ne comptent pas), le son baisse doucement en 20 s puis la console s'éteint.
+Après un temps d'écoute (les pauses ne comptent pas), le son baisse doucement en 20 s, reste bas 20 s de plus,
+puis la console s'éteint.
 N'importe quel bouton remet le compteur à zéro : quelqu'un d'éveillé utilise la console.
 
 - `sleepTimerMinutes` : partout (0 = désactivée) ;
